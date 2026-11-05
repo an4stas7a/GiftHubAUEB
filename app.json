@@ -1,11 +1,19 @@
 {
   "expo": {
-    "name": "codespaces-blank",
-    "slug": "codespaces-blank",
+    "name": "GiftHub",
+    "slug": "gifthub",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Επίλεξε μια φωτογραφία για ένα άτομο σε αυτή τη συσκευή."
+        }
+      ]
+    ],
     "ios": {
       "supportsTablet": true
     },
