@@ -3,6 +3,24 @@ import test from 'node:test';
 import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, tagsFromNotes, type Gift, type Person } from './domain';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
+import { liveSearchUrl } from './liveSearch';
+
+test('live search opens localized product and idea results using only the typed query', () => {
+  const products = new URL(liveSearchUrl('  ceramic mug  ', 'products', 'en'));
+  assert.equal(products.hostname, 'www.google.com');
+  assert.equal(products.searchParams.get('tbm'), 'shop');
+  assert.equal(products.searchParams.get('q'), 'ceramic mug');
+
+  const ideas = new URL(liveSearchUrl('κεραμική', 'ideas', 'el'));
+  assert.equal(ideas.searchParams.get('tbm'), null);
+  assert.equal(ideas.searchParams.get('q'), 'κεραμική ιδέες για δώρα');
+  assert.equal(ideas.searchParams.get('hl'), 'el');
+  assert.equal(ideas.searchParams.get('gl'), 'gr');
+});
+
+test('live search rejects a blank query', () => {
+  assert.throws(() => liveSearchUrl('  ', 'products', 'en'), /cannot be empty/);
+});
 
 test('calculate the next birthday from month and day, regardless of birth year', () => {
   const today = new Date(2026, 10, 1, 12);

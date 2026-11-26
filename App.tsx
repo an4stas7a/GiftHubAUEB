@@ -21,6 +21,7 @@ import {
 } from './src/domain';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
+import { liveSearchUrl, type LiveSearchType } from './src/liveSearch';
 import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
 type Screen = 'people' | 'editor' | 'recommendations';
@@ -131,6 +132,7 @@ function makeStyles(c: Palette) {
     matchTag: { color: c.accent, fontSize: 12, lineHeight: 17, backgroundColor: c.accentSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
     giftActions: { flexDirection: 'row', gap: 9, marginTop: 13 },
     inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.line, borderRadius: 13, backgroundColor: c.surface, paddingHorizontal: 11 },
+    liveSearchActions: { flexDirection: 'row', gap: 10, marginTop: 10 },
     linkAction: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5 }, linkText: { color: c.accent, fontSize: 13, fontWeight: '600' },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
     modalSheet: { backgroundColor: c.background, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30 },
@@ -285,6 +287,7 @@ export default function App() {
   const [purchaseGiftId, setPurchaseGiftId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [paidPrice, setPaidPrice] = useState('');
+  const [liveSearchQuery, setLiveSearchQuery] = useState('');
   const [liked, setLiked] = useState<boolean | null>(null);
   const [semanticRanked, setSemanticRanked] = useState<{
     key: string;
@@ -374,6 +377,12 @@ export default function App() {
   async function openImageSource(url: string) {
     try { await Linking.openURL(url); }
     catch { showAlert(t(language, 'imageSourceError'), t(language, 'imageSourceErrorBody')); }
+  }
+  async function openLiveSearch(type: LiveSearchType) {
+    const query = liveSearchQuery.trim();
+    if (!query) return;
+    try { await Linking.openURL(liveSearchUrl(query, type, language)); }
+    catch { showAlert(t(language, 'liveSearchError'), t(language, 'liveSearchErrorBody')); }
   }
   function openRecommendations(item: Person) {
     setSelectedPersonId(item.id);
@@ -510,6 +519,35 @@ export default function App() {
           <Text style={styles.noteIdeaText}>{idea}</Text>
         </View>)}
       </View> : null}
+      <View>
+        <Text style={styles.sectionTitle}>{t(language, 'liveSearchTitle')}</Text>
+        <TextInput
+          accessibilityLabel={t(language, 'liveSearchInput')}
+          value={liveSearchQuery}
+          onChangeText={setLiveSearchQuery}
+          placeholder={t(language, 'liveSearchPlaceholder')}
+          placeholderTextColor={colors.muted}
+          returnKeyType="search"
+          style={styles.field}
+        />
+        <Text style={[styles.small, { marginTop: 7 }]}>{t(language, 'liveSearchPrivacy')}</Text>
+        <View style={styles.liveSearchActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !liveSearchQuery.trim() }}
+            disabled={!liveSearchQuery.trim()}
+            onPress={() => openLiveSearch('products')}
+            style={[styles.primaryButton, { flex: 1 }, !liveSearchQuery.trim() && { opacity: 0.55 }]}
+          ><Text style={styles.primaryText}>{t(language, 'searchProducts')}</Text></Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !liveSearchQuery.trim() }}
+            disabled={!liveSearchQuery.trim()}
+            onPress={() => openLiveSearch('ideas')}
+            style={[styles.secondaryButton, { flex: 1 }, !liveSearchQuery.trim() && { opacity: 0.55 }]}
+          ><Text style={styles.secondaryText}>{t(language, 'searchGiftIdeas')}</Text></Pressable>
+        </View>
+      </View>
       {embeddingPerson && (person.notes.trim() || person.tags.length > 0) ? <SemanticGiftRanker
         inputKey={embeddingKey}
         language={language}
