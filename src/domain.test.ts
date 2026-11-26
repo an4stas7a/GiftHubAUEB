@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { daysUntilBirthday, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, recommendationsAsJson, scoreGifts, tagsFromNotes, type Gift, type Person } from './domain';
+import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, tagsFromNotes, type Gift, type Person } from './domain';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
 
@@ -43,6 +43,62 @@ test('empty notes do not trigger broad default recommendations', () => {
   ];
   const results = scoreGifts(person, gifts, [{ personId: 'p2', giftId: 'high', boughtAt: '2026-01-01', pricePaid: 20, liked: null }]);
   assert.deepEqual(results, []);
+});
+
+test('embeddings rank semantically related catalog gifts without exact tag or note matches', () => {
+  const person: Person = { id: 'stargazer', name: 'Taylor', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 100, notes: 'They enjoy taking photos of the night sky', tags: [] };
+  const related: Gift = { id: 'telescope', name: 'Beginner telescope', category: 'Outdoor', price: 90, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=telescope', tags: [], image: null, broadAppeal: 0.8 };
+  const unrelated: Gift = { ...related, id: 'kettle', name: 'Electric kettle', category: 'Kitchen', price: 30 };
+  const results = scoreGiftsByEmbeddings(person, [unrelated, related], [], [1, 0], new Map([
+    [related.id, [0.9, 0.1]],
+    [unrelated.id, [0, 1]],
+  ]));
+
+  assert.equal(personEmbeddingText(person), 'They enjoy taking photos of the night sky');
+  assert.match(giftEmbeddingText(related), /Beginner telescope.*Outdoor/);
+  assert.equal(results[0].gift.id, related.id);
+  assert.equal(results[0].noteMatch, false);
+  assert.ok(results[0].semanticSimilarity > results[1].semanticSimilarity);
+
+  const parsedInput = parseSemanticRecommendationKey(semanticRecommendationKey(person, [related], []));
+  assert.equal(parsedInput.person.notes, person.notes);
+  assert.equal(parsedInput.gifts[0]?.id, related.id);
+});
+
+test('semantic ranking still demotes over-budget and previously bought gifts', () => {
+  const person: Person = { id: 'budget-test', name: 'Taylor', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 50, notes: 'They like quiet evenings', tags: [] };
+  const makeGift = (id: string, price: number): Gift => ({
+    id, name: id, category: 'Home', price, retailer: 'Skroutz',
+    url: `https://www.skroutz.gr/search?keyphrase=${id}`, tags: [], image: null, broadAppeal: 0.8,
+  });
+  const affordable = makeGift('affordable', 40);
+  const overBudget = makeGift('over-budget', 100);
+  const bought = makeGift('bought', 20);
+  const results = scoreGiftsByEmbeddings(
+    person,
+    [overBudget, bought, affordable],
+    [{ personId: person.id, giftId: bought.id }],
+    [1, 0],
+    new Map([
+      [affordable.id, [0.8, 0.6]],
+      [overBudget.id, [1, 0]],
+      [bought.id, [1, 0]],
+    ]),
+  );
+
+  assert.equal(results[0].gift.id, affordable.id);
+  assert.equal(results.at(-1)?.gift.id, bought.id);
+  assert.equal(results.at(-1)?.score, 0);
+  assert.equal(results.find((result) => result.gift.id === overBudget.id)?.overBudget, true);
+});
+
+test('embedding similarity validates vectors and leaves empty profiles without suggestions', () => {
+  assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
+  assert.throws(() => cosineSimilarity([1, 0], [1]), RangeError);
+
+  const person: Person = { id: 'empty', name: 'Taylor', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 100, notes: '', tags: [] };
+  const gift: Gift = { id: 'kettle', name: 'Electric kettle', category: 'Kitchen', price: 30, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=kettle', tags: [], image: null, broadAppeal: 0.8 };
+  assert.deepEqual(scoreGiftsByEmbeddings(person, [gift], [], [1, 0], new Map([[gift.id, [1, 0]]])), []);
 });
 
 test('selected travel and clothing-style filters personalize empty-note recommendations', () => {

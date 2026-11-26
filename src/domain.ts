@@ -313,6 +313,169 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
     .slice(0, 20);
 }
 
+export type SemanticRecommendationInput = {
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>;
+  gifts: Gift[];
+  purchases: Pick<Purchase, 'personId' | 'giftId'>[];
+};
+
+export function personEmbeddingText(person: Pick<Person, 'notes' | 'tags'>) {
+  return [
+    person.notes.trim(),
+    person.tags.length ? `Interests: ${person.tags.join(', ')}` : '',
+  ].filter(Boolean).join('. ');
+}
+
+export function giftEmbeddingText(gift: Gift) {
+  return `Gift: ${gift.name}. Category: ${gift.category}. Related interests: ${gift.tags.join(', ')}.`;
+}
+
+export function semanticRecommendationKey(
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>,
+  gifts: Gift[],
+  purchases: Purchase[],
+) {
+  return JSON.stringify({
+    person: {
+      id: person.id,
+      budget: person.budget,
+      notes: person.notes,
+      tags: person.tags,
+    },
+    gifts,
+    purchases: purchases
+      .filter((purchase) => purchase.personId === person.id)
+      .map(({ personId, giftId }) => ({ personId, giftId })),
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isGift(value: unknown): value is Gift {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && typeof value.name === 'string'
+    && typeof value.category === 'string'
+    && typeof value.price === 'number'
+    && typeof value.retailer === 'string'
+    && typeof value.url === 'string'
+    && Array.isArray(value.tags)
+    && value.tags.every((tag) => typeof tag === 'string')
+    && (typeof value.image === 'string' || value.image === null)
+    && typeof value.broadAppeal === 'number';
+}
+
+export function parseSemanticRecommendationKey(key: string): SemanticRecommendationInput {
+  let value: unknown;
+  try {
+    value = JSON.parse(key);
+  } catch (error) {
+    throw new Error('Invalid semantic recommendation request.', { cause: error });
+  }
+  if (!isRecord(value) || !isRecord(value.person) || !Array.isArray(value.gifts) || !Array.isArray(value.purchases)) {
+    throw new Error('Invalid semantic recommendation request.');
+  }
+  const { person } = value;
+  if (
+    typeof person.id !== 'string'
+    || typeof person.budget !== 'number'
+    || typeof person.notes !== 'string'
+    || !Array.isArray(person.tags)
+    || !person.tags.every((tag) => typeof tag === 'string')
+    || !value.gifts.every(isGift)
+    || !value.purchases.every((purchase) => isRecord(purchase)
+      && typeof purchase.personId === 'string'
+      && typeof purchase.giftId === 'string')
+  ) {
+    throw new Error('Invalid semantic recommendation request.');
+  }
+  return {
+    person: {
+      id: person.id,
+      budget: person.budget,
+      notes: person.notes,
+      tags: person.tags,
+    },
+    gifts: value.gifts,
+    purchases: value.purchases,
+  };
+}
+
+export function cosineSimilarity(left: ArrayLike<number>, right: ArrayLike<number>) {
+  if (left.length === 0 || left.length !== right.length) {
+    throw new RangeError('Embedding vectors must have the same non-zero length.');
+  }
+
+  let dot = 0;
+  let leftMagnitude = 0;
+  let rightMagnitude = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    const leftValue = left[index];
+    const rightValue = right[index];
+    if (leftValue === undefined || rightValue === undefined || !Number.isFinite(leftValue) || !Number.isFinite(rightValue)) {
+      throw new TypeError('Embedding vectors must contain finite numbers.');
+    }
+    dot += leftValue * rightValue;
+    leftMagnitude += leftValue * leftValue;
+    rightMagnitude += rightValue * rightValue;
+  }
+
+  if (leftMagnitude === 0 || rightMagnitude === 0) {
+    throw new RangeError('Embedding vectors must not be zero vectors.');
+  }
+  return dot / (Math.sqrt(leftMagnitude) * Math.sqrt(rightMagnitude));
+}
+
+export function scoreGiftsByEmbeddings(
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>,
+  gifts: Gift[],
+  purchases: readonly Pick<Purchase, 'personId' | 'giftId'>[],
+  profileEmbedding: ArrayLike<number>,
+  giftEmbeddings: ReadonlyMap<string, ArrayLike<number>>,
+) {
+  if (!person.notes.trim() && person.tags.length === 0) return [];
+
+  const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
+  return gifts.map((gift) => {
+    const giftEmbedding = giftEmbeddings.get(gift.id);
+    if (!giftEmbedding) throw new Error(`Missing embedding for gift "${gift.id}".`);
+
+    const semanticSimilarity = cosineSimilarity(profileEmbedding, giftEmbedding);
+    const matchedNoteTerms = noteMatchesGift(person.notes.trim(), gift);
+    const noteMatch = matchedNoteTerms.length > 0;
+    const matchedTags = gift.tags.filter((tag) => person.tags.includes(tag));
+    const overBudget = gift.price > person.budget * 1.15;
+    const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
+    const relevance = Math.max(0, semanticSimilarity) + (noteMatch ? 0.1 : 0) + matchedTags.length * 0.02;
+    const score = relevance * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
+    const sourceInputMatched = noteMatch
+      ? `notes: ${matchedNoteTerms.join(', ')}`
+      : matchedTags.length
+        ? `categories: ${matchedTags.join(', ')}`
+        : 'notes/interests: semantic similarity';
+
+    return {
+      gift,
+      matchedNoteTerms,
+      matchedTags,
+      score,
+      semanticSimilarity,
+      overBudget,
+      alreadyBought,
+      noteMatch,
+      item_name: gift.name,
+      reason_for_recommendation: "Semantically matches the person's notes and interests.",
+      source_input_matched: sourceInputMatched,
+    };
+  })
+    .sort((a, b) => Number(a.alreadyBought) - Number(b.alreadyBought)
+      || b.score - a.score
+      || a.gift.name.localeCompare(b.gift.name))
+    .slice(0, 20);
+}
+
 export function recommendationsAsJson(recommendations: ReturnType<typeof scoreGifts>) {
   return JSON.stringify(recommendations.map(({ item_name, reason_for_recommendation, source_input_matched }) => ({
     item_name,

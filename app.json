@@ -12,7 +12,8 @@
         {
           "photosPermission": "Επίλεξε μια φωτογραφία για ένα άτομο σε αυτή τη συσκευή."
         }
-      ]
+      ],
+      "react-native-blob-util"
     ],
     "ios": {
       "supportsTablet": true

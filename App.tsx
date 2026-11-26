@@ -13,14 +13,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
-  noteSearchRecommendations, scoreGifts, type Gift, type Person, type Purchase,
+  noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type Person, type Purchase,
 } from './src/domain';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
+import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
 type Screen = 'people' | 'editor' | 'recommendations';
 type PersonDraft = Omit<Person, 'id'>;
@@ -285,6 +286,10 @@ export default function App() {
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [paidPrice, setPaidPrice] = useState('');
   const [liked, setLiked] = useState<boolean | null>(null);
+  const [semanticRanked, setSemanticRanked] = useState<{
+    key: string;
+    recommendations: ReturnType<typeof scoreGiftsByEmbeddings>;
+  } | null>(null);
 
   useEffect(() => {
     loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setLanguage(data.language); })
@@ -305,6 +310,18 @@ export default function App() {
   const person = people.find((item) => item.id === selectedPersonId) ?? null;
   const daysLeft = person ? daysUntilBirthday(person.birthday) : 0;
   const birthday = person ? nextBirthday(person.birthday) : null;
+  const embeddingPerson = person
+    ? { id: person.id, budget: ceiling, notes: person.notes, tags: person.tags }
+    : null;
+  const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
+  const embeddingGifts = person ? [
+    ...CATALOG.filter((item) => !(artistsForEmbedding.length > 0 && item.id === 'artist-vinyl')),
+    ...musicAlbumGifts(artistsForEmbedding, language),
+  ] : [];
+  const embeddingKey = embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '';
+  const handleSemanticRanked = useCallback((key: string, recommendations: ReturnType<typeof scoreGiftsByEmbeddings>) => {
+    setSemanticRanked({ key, recommendations });
+  }, []);
 
   function openEditor(existing?: Person) {
     setEditingPersonId(existing?.id ?? null); setEditorReturnScreen(screen);
@@ -471,17 +488,14 @@ export default function App() {
 
   const recommendationScreen = person ? (() => {
     const artists = musicArtistsFromNotes(person.notes);
-    const giftsForPerson = [
-      ...CATALOG.filter((item) => !(artists.length > 0 && item.id === 'artist-vinyl')),
-      ...musicAlbumGifts(artists, language),
-    ];
-    const ranked = scoreGifts({ ...person, budget: ceiling }, giftsForPerson, purchases);
+    const giftsForPerson = embeddingGifts;
+    const ranked = semanticRanked?.key === embeddingKey
+      ? semanticRanked.recommendations
+      : scoreGifts({ ...person, budget: ceiling }, giftsForPerson, purchases);
     const noteSearchResults = noteSearchRecommendations(person.notes, ranked.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
-    const recommendations = [
-      ...ranked.filter((result) => result.noteMatch),
-      ...noteSearchResults,
-      ...ranked.filter((result) => !result.noteMatch),
-    ];
+    const recommendations = semanticRanked?.key === embeddingKey
+      ? [...ranked, ...noteSearchResults]
+      : [...ranked.filter((result) => result.noteMatch), ...noteSearchResults, ...ranked.filter((result) => !result.noteMatch)];
     const feedbackPurchases = purchases.filter((purchase) => purchase.personId === person.id);
     const noteIdeas = noteIdeasFromNotes(person.notes);
     return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
@@ -496,13 +510,26 @@ export default function App() {
           <Text style={styles.noteIdeaText}>{idea}</Text>
         </View>)}
       </View> : null}
+      {embeddingPerson && (person.notes.trim() || person.tags.length > 0) ? <SemanticGiftRanker
+        inputKey={embeddingKey}
+        language={language}
+        colors={{ text: colors.text, muted: colors.muted, warning: colors.warning }}
+        onRanked={handleSemanticRanked}
+      /> : null}
       <View style={{ marginTop: 20 }}><View style={styles.sliderHeader}><Text style={styles.fieldLabel}>{t(language, 'priceCeiling')}</Text><Text style={styles.sliderValue}>{formatMoney(ceiling, language)}</Text></View>
         <Slider accessibilityLabel={t(language, 'priceCeiling')} minimumValue={10} maximumValue={300} step={5} value={ceiling} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={setCeiling} style={styles.slider} />
         <Text style={styles.small}>{t(language, 'overBudgetMoves')}</Text></View>
       {recommendations.map((result, index) => {
+        const semanticSimilarity = 'semanticSimilarity' in result && typeof result.semanticSimilarity === 'number'
+          ? result.semanticSimilarity
+          : undefined;
         return <View key={result.gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
           <View style={styles.giftTop}><View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}><GiftPreview gift={result.gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} /></View><View style={styles.giftMain}>
-            {index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{result.noteMatch ? t(language, 'recommendationReasonNotes', { terms: result.matchedNoteTerms.join(', ') }) : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text>{!result.gift.noteSearch ? <><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text></> : null}
+            {index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
+              ? t(language, 'recommendationReasonSemantic', { score: semanticSimilarity.toFixed(2) })
+              : result.noteMatch
+                ? t(language, 'recommendationReasonNotes', { terms: result.matchedNoteTerms.join(', ') })
+                : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text>{!result.gift.noteSearch ? <><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text></> : null}
           </View></View>
           <View style={styles.giftTags}>{result.matchedNoteTerms.map((term) => <Text key={`note-${term}`} style={[styles.matchTag, { color: colors.onAccent, backgroundColor: colors.accent }]}>{term}</Text>)}{result.matchedTags.map((tag) => <Text key={`tag-${tag}`} style={styles.matchTag}>{tagName(tag, language)}</Text>)}
             {result.overBudget ? <Text style={[styles.matchTag, { color: colors.warning, backgroundColor: 'transparent' }]}>{t(language, 'aboveBudget')}</Text> : null}{result.alreadyBought ? <Text style={styles.small}>{t(language, 'boughtBefore')}</Text> : null}</View>
