@@ -1,25 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, tagsFromNotes, type Gift, type Person } from './domain';
+import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, TAG_GROUPS, tagsFromNotes, type Gift, type Person } from './domain';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
-import { liveSearchUrl } from './liveSearch';
+import { searchCatalog, skroutzSearchUrl } from './liveSearch';
 
-test('live search opens localized product and idea results using only the typed query', () => {
-  const products = new URL(liveSearchUrl('  ceramic mug  ', 'products', 'en'));
-  assert.equal(products.hostname, 'www.google.com');
-  assert.equal(products.searchParams.get('tbm'), 'shop');
-  assert.equal(products.searchParams.get('q'), 'ceramic mug');
+test('live search matches every query word across catalog gift fields, case-insensitively', () => {
+  const gifts: Gift[] = [
+    { id: 'one', name: 'Lego Bouquet', title: 'Lego Bouquet', category: 'Toys', price: 20, retailer: 'Skroutz', url: '', searchTerm: 'Lego Flowers', tags: ['colorful'], image: null, broadAppeal: 1 },
+    { id: 'two', name: 'Greek coffee', title: 'Greek coffee', category: 'Kitchen', price: 10, retailer: 'Skroutz', url: '', searchTerm: 'καφές ελληνικός', tags: ['simple'], image: null, broadAppeal: 1 },
+  ];
 
-  const ideas = new URL(liveSearchUrl('κεραμική', 'ideas', 'el'));
-  assert.equal(ideas.searchParams.get('tbm'), null);
-  assert.equal(ideas.searchParams.get('q'), 'κεραμική ιδέες για δώρα');
-  assert.equal(ideas.searchParams.get('hl'), 'el');
-  assert.equal(ideas.searchParams.get('gl'), 'gr');
+  assert.deepEqual(searchCatalog('LEGO flowers', gifts).map(({ id }) => id), ['one']);
+  assert.deepEqual(searchCatalog('ΚΑΦΈ', gifts).map(({ id }) => id), ['two']);
+  assert.deepEqual(searchCatalog('Kitchen SIMPLE', gifts).map(({ id }) => id), ['two']);
+  assert.deepEqual(searchCatalog('flowers Sony', gifts), []);
+  assert.deepEqual(searchCatalog('   ', gifts), []);
+  assert.ok(searchCatalog('καφές', CATALOG).some(({ title }) => title?.includes('Καφετιέρα')));
 });
 
-test('live search rejects a blank query', () => {
-  assert.throws(() => liveSearchUrl('  ', 'products', 'en'), /cannot be empty/);
+test('Skroutz fallback URL encodes the exact trimmed query', () => {
+  assert.equal(skroutzSearchUrl('  Lego Flowers  '), 'https://www.skroutz.gr/search?keyphrase=Lego%20Flowers');
 });
 
 test('calculate the next birthday from month and day, regardless of birth year', () => {
@@ -51,6 +52,17 @@ test('rank by shared tags, demote over-budget gifts, and zero previously bought 
   assert.ok(results[0].matchedNoteTerms.includes('coffee'));
   assert.equal(results.find((result) => result.gift.id === 'over')?.score, 0.55);
   assert.equal(results.find((result) => result.gift.id === 'bought')?.score, 0);
+});
+
+test('board-games is available, inferred from notes, localized, and used in scoring', () => {
+  assert.ok(TAG_GROUPS.Hobbies.includes('board-games'));
+  assert.ok(tagsFromNotes('They enjoy board games').includes('board-games'));
+  assert.equal(tagName('board-games', 'el'), 'επιτραπέζια');
+
+  const person: Person = { id: 'board-game-fan', name: 'Sam', photo: null, relationship: 'friend', age: 30, birthday: '2000-01-01', budget: 50, notes: '', tags: ['board-games'] };
+  const gift: Gift = { id: 'board-game', name: 'Board game', category: 'Home', price: 30, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=board%20game', tags: ['board-games'], image: null, broadAppeal: 0.8 };
+  const [result] = scoreGifts(person, [gift], []);
+  assert.deepEqual(result?.matchedTags, ['board-games']);
 });
 
 test('empty notes do not trigger broad default recommendations', () => {
@@ -108,6 +120,61 @@ test('semantic ranking still demotes over-budget and previously bought gifts', (
   assert.equal(results.at(-1)?.gift.id, bought.id);
   assert.equal(results.at(-1)?.score, 0);
   assert.equal(results.find((result) => result.gift.id === overBudget.id)?.overBudget, true);
+});
+
+test('gift eligibility infers gender and age ranges and honors explicit metadata', () => {
+  const gift = (name: string, metadata: Partial<Gift> = {}): Gift => ({
+    id: name.toLowerCase().replace(/\s+/g, '-'),
+    name,
+    category: 'Home',
+    price: 30,
+    retailer: 'Skroutz',
+    url: 'https://www.skroutz.gr/search?keyphrase=test',
+    tags: [],
+    image: null,
+    broadAppeal: 0.8,
+    ...metadata,
+  });
+  const female = { gender: 'female' as const, age: 55 };
+  const male = { gender: 'male' as const, age: 30 };
+
+  for (const name of ['Sauvage', 'Bleu de Chanel', 'OneBlade', 'Ανδρικό άρωμα']) {
+    assert.equal(giftFitsRecipient(gift(name), female), false);
+  }
+  for (const name of ['Libre', 'Good Girl', 'La Vie Est Belle', 'Airwrap', 'Γυναικείο άρωμα', 'Κοσμημάτων']) {
+    assert.equal(giftFitsRecipient(gift(name), male), false);
+  }
+  assert.deepEqual(noteSearchRecommendations('Sauvage', [], female), []);
+
+  assert.equal(giftFitsRecipient(gift('Teen toy'), female), false);
+  assert.equal(giftFitsRecipient(gift('Senior walking aid'), male), false);
+  assert.equal(giftFitsRecipient(gift('Age-specific gift', { minAge: 40, maxAge: 60 }), male), false);
+  assert.equal(giftFitsRecipient(gift('Children item with curated range', { maxAge: 60 }), female), true);
+  assert.equal(giftFitsRecipient(gift('Explicitly male item', { gender: 'male' }), female), false);
+  assert.equal(CATALOG[0]?.gender, 'unisex');
+});
+
+test('standard and semantic ranking boost age-fit gifts and exclude mismatched gifts', () => {
+  const makeGift = (id: string, name: string, age: Partial<Pick<Gift, 'minAge' | 'maxAge'>> = {}): Gift => ({
+    id, name, category: 'Home', price: 30, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=test',
+    tags: ['coffee'], image: null, broadAppeal: 0.8, ...age,
+  });
+  const person: Person = { id: 'age-fit', name: 'Sam', photo: null, relationship: 'friend', age: 30, gender: 'female', birthday: '2000-01-01', budget: 50, notes: '', tags: ['coffee'] };
+  const ageFit = makeGift('age-fit', 'Ages 25 to 35 gift', { minAge: 25, maxAge: 35 });
+  const general = makeGift('general', 'Coffee gift');
+  const male = makeGift('male', 'Sauvage');
+  const ranked = scoreGifts(person, [general, ageFit, male], []);
+  assert.deepEqual(ranked.map(({ gift }) => gift.id), ['age-fit', 'general']);
+  assert.ok((ranked[0]?.score ?? 0) > (ranked[1]?.score ?? 0));
+
+  const semantic = scoreGiftsByEmbeddings(
+    person,
+    [general, ageFit, male],
+    [],
+    [1, 0],
+    new Map([[general.id, [1, 0]], [ageFit.id, [1, 0]], [male.id, [1, 0]]]),
+  );
+  assert.ok(!semantic.some(({ gift: item }) => item.id === male.id));
 });
 
 test('embedding similarity validates vectors and leaves empty profiles without suggestions', () => {
@@ -206,11 +273,9 @@ test('one sentence separates Drake music from Disney blind-box figures', () => {
   assert.deepEqual(musicArtistsFromNotes(notes), ['Drake']);
   assert.deepEqual(noteSearchQueries('blind boxes with Disney figures'), [
     'blind boxes with Disney figures',
-    'blind boxes with Disney figures gift ideas',
   ]);
   assert.deepEqual(noteSearchQueries("Drake's music"), [
     "Drake's music",
-    "Drake's music gift ideas",
   ]);
 });
 
@@ -219,11 +284,9 @@ test('a later note idea is searched separately after an artist already matches t
   const searches = noteSearchRecommendations(notes, [['Drake'], ['Drake']]);
   assert.deepEqual(searches.map(({ gift }) => gift.name), [
     'blind boxes with Disney figures',
-    'blind boxes with Disney figures gift ideas',
   ]);
   assert.deepEqual(searches.map(({ gift }) => new URL(gift.url).searchParams.get('keyphrase')), [
     'blind boxes with Disney figures',
-    'blind boxes with Disney figures gift ideas',
   ]);
   assert.ok(searches.every(({ source_input_matched }) => source_input_matched.includes('blind boxes with Disney figures')));
 });
@@ -246,7 +309,7 @@ test('artist lists and generic product wording reduce to separate keywords', () 
   const searches = noteSearchRecommendations(notes, [
     ['Ariana Grande'], ['Ariana Grande'], ['Olivia Rodrigo'], ['Olivia Rodrigo'],
   ]);
-  assert.deepEqual(searches.map(({ gift }) => gift.name), ['Pokemon TCG', 'Pokemon TCG gift ideas']);
+  assert.deepEqual(searches.map(({ gift }) => gift.name), ['Pokemon TCG']);
   assert.ok(searches.every(({ gift }) => !/she|likes|also|products|collectibles|general/i.test(gift.name)));
 });
 
@@ -256,9 +319,9 @@ test('specific note entities get two direct matches and recommendation JSON uses
   const recommendations = scoreGifts(person, CATALOG, []);
   const missing = noteIdeasNeedingMoreMatches(notes, recommendations.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
   assert.deepEqual(missing, [{ idea: 'Pokemon TCG cards', missingMatches: 2 }]);
-  assert.deepEqual(noteSearchQueries(missing[0].idea), ['Pokemon TCG cards', 'Pokemon TCG cards gift ideas']);
+  assert.deepEqual(noteSearchQueries(missing[0].idea), ['Pokemon TCG cards']);
   const searchRecommendations = noteSearchRecommendations(notes, recommendations.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
-  assert.equal(searchRecommendations.length, 2);
+  assert.equal(searchRecommendations.length, 1);
   assert.ok(searchRecommendations.every((result) => result.noteMatch && result.gift.noteSearch));
 
   const payload = JSON.parse(recommendationsAsJson(searchRecommendations));

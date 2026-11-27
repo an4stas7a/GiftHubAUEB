@@ -13,15 +13,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
-  noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type Person, type Purchase,
+  noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type GiftGender, type Person, type Purchase,
 } from './src/domain';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
-import { liveSearchUrl, type LiveSearchType } from './src/liveSearch';
+import { searchCatalog, skroutzSearchUrl } from './src/liveSearch';
 import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
 type Screen = 'people' | 'editor' | 'recommendations';
@@ -132,7 +132,6 @@ function makeStyles(c: Palette) {
     matchTag: { color: c.accent, fontSize: 12, lineHeight: 17, backgroundColor: c.accentSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
     giftActions: { flexDirection: 'row', gap: 9, marginTop: 13 },
     inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.line, borderRadius: 13, backgroundColor: c.surface, paddingHorizontal: 11 },
-    liveSearchActions: { flexDirection: 'row', gap: 10, marginTop: 10 },
     linkAction: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5 }, linkText: { color: c.accent, fontSize: 13, fontWeight: '600' },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
     modalSheet: { backgroundColor: c.background, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30 },
@@ -180,7 +179,7 @@ function defaultBirthday() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 function blankDraft(): PersonDraft {
-  return { name: '', photo: null, relationship: '', age: 25, birthday: defaultBirthday(), budget: DEFAULT_BUDGET, notes: '', tags: [] };
+  return { name: '', photo: null, relationship: '', age: 25, gender: 'unisex', birthday: defaultBirthday(), budget: DEFAULT_BUDGET, notes: '', tags: [] };
 }
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   Kitchen: Coffee, Home: House, Outdoor: Tent, Pets: PawPrint, Sports: Dumbbell,
@@ -311,10 +310,11 @@ export default function App() {
   };
 
   const person = people.find((item) => item.id === selectedPersonId) ?? null;
+  const liveSearchResults = useMemo(() => searchCatalog(liveSearchQuery, CATALOG), [liveSearchQuery]);
   const daysLeft = person ? daysUntilBirthday(person.birthday) : 0;
   const birthday = person ? nextBirthday(person.birthday) : null;
   const embeddingPerson = person
-    ? { id: person.id, budget: ceiling, notes: person.notes, tags: person.tags }
+    ? { id: person.id, budget: ceiling, notes: person.notes, tags: person.tags, age: person.age, gender: person.gender ?? 'unisex' }
     : null;
   const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
   const embeddingGifts = person ? [
@@ -328,14 +328,14 @@ export default function App() {
 
   function openEditor(existing?: Person) {
     setEditingPersonId(existing?.id ?? null); setEditorReturnScreen(screen);
-    setDraft(existing ? { name: existing.name, photo: existing.photo, relationship: existing.relationship, age: existing.age, birthday: existing.birthday, budget: existing.budget, notes: existing.notes, tags: [...existing.tags] } : blankDraft());
+    setDraft(existing ? { name: existing.name, photo: existing.photo, relationship: existing.relationship, age: existing.age, gender: existing.gender ?? 'unisex', birthday: existing.birthday, budget: existing.budget, notes: existing.notes, tags: [...existing.tags] } : blankDraft());
     setScreen('editor');
   }
   function savePerson() {
     if (!draft.name.trim()) { showAlert(t(language, 'nameNeeded'), t(language, 'nameNeededBody')); return; }
     if (!draft.relationship.trim()) { showAlert(t(language, 'relationshipNeeded'), t(language, 'relationshipNeededBody')); return; }
     if (!validBirthday(draft.birthday)) { showAlert(t(language, 'birthdayFormatError'), t(language, 'birthdayFormatErrorBody')); return; }
-    const saved: Person = { ...draft, name: draft.name.trim(), relationship: draft.relationship.trim(), age: Math.max(0, Number(draft.age) || 0), budget: Math.round(draft.budget), id: editingPersonId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+    const saved: Person = { ...draft, name: draft.name.trim(), relationship: draft.relationship.trim(), age: Math.max(0, Number(draft.age) || 0), gender: draft.gender ?? 'unisex', budget: Math.round(draft.budget), id: editingPersonId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
     setPeople((current) => editingPersonId ? current.map((item) => item.id === editingPersonId ? saved : item) : [...current, saved]);
     if (!editingPersonId) setSelectedPersonId(saved.id);
     setScreen(editorReturnScreen);
@@ -378,10 +378,14 @@ export default function App() {
     try { await Linking.openURL(url); }
     catch { showAlert(t(language, 'imageSourceError'), t(language, 'imageSourceErrorBody')); }
   }
-  async function openLiveSearch(type: LiveSearchType) {
-    const query = liveSearchQuery.trim();
-    if (!query) return;
-    try { await Linking.openURL(liveSearchUrl(query, type, language)); }
+  async function openSkroutzSearch(query: string) {
+    const searchTerm = query.trim();
+    if (!searchTerm) return;
+    try { await Linking.openURL(skroutzSearchUrl(searchTerm)); }
+    catch { showAlert(t(language, 'liveSearchError'), t(language, 'liveSearchErrorBody')); }
+  }
+  async function openLiveSearchResult(item: Gift) {
+    try { await Linking.openURL(item.url); }
     catch { showAlert(t(language, 'liveSearchError'), t(language, 'liveSearchErrorBody')); }
   }
   function openRecommendations(item: Person) {
@@ -419,6 +423,16 @@ export default function App() {
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'name')}</Text><TextInput accessibilityLabel={t(language, 'name')} value={draft.name} onChangeText={(value) => updateDraft('name', value)} style={styles.field} autoCapitalize="words" /></View>
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'relationship')}</Text><TextInput accessibilityLabel={t(language, 'relationship')} value={draft.relationship} onChangeText={(value) => updateDraft('relationship', value)} style={styles.field} autoCapitalize="sentences" /></View>
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'age')}</Text><TextInput accessibilityLabel={t(language, 'age')} value={String(draft.age)} onChangeText={(value) => updateDraft('age', Number(value) || 0)} style={styles.field} keyboardType="number-pad" /></View>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldLabel}>{t(language, 'recipientGender')}</Text>
+        <View style={styles.tagWrap}>{(['female', 'male', 'unisex'] as const).map((gender: GiftGender) => {
+          const selected = (draft.gender ?? 'unisex') === gender;
+          const label = gender === 'female' ? 'genderFemale' : gender === 'male' ? 'genderMale' : 'genderUnisex';
+          return <Pressable key={gender} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => updateDraft('gender', gender)} style={[styles.tag, selected && styles.tagSelected]}>
+            <Text style={[styles.tagText, selected && styles.tagTextSelected]}>{t(language, label)}</Text>
+          </Pressable>;
+        })}</View>
+      </View>
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'birthday')}</Text><TextInput accessibilityLabel={t(language, 'birthday')} value={draft.birthday} onChangeText={(value) => updateDraft('birthday', value)} style={styles.field} keyboardType="numbers-and-punctuation" maxLength={10} /><Text style={[styles.small, { marginTop: 5 }]}>{t(language, 'birthdayFormat')}</Text></View>
       <View style={styles.fieldGroup}>
         <Text style={styles.fieldLabel}>{t(language, 'whatTheyLike')}</Text>
@@ -501,7 +515,7 @@ export default function App() {
     const ranked = semanticRanked?.key === embeddingKey
       ? semanticRanked.recommendations
       : scoreGifts({ ...person, budget: ceiling }, giftsForPerson, purchases);
-    const noteSearchResults = noteSearchRecommendations(person.notes, ranked.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
+    const noteSearchResults = noteSearchRecommendations(person.notes, ranked.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms), person);
     const recommendations = semanticRanked?.key === embeddingKey
       ? [...ranked, ...noteSearchResults]
       : [...ranked.filter((result) => result.noteMatch), ...noteSearchResults, ...ranked.filter((result) => !result.noteMatch)];
@@ -530,23 +544,33 @@ export default function App() {
           returnKeyType="search"
           style={styles.field}
         />
-        <Text style={[styles.small, { marginTop: 7 }]}>{t(language, 'liveSearchPrivacy')}</Text>
-        <View style={styles.liveSearchActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !liveSearchQuery.trim() }}
-            disabled={!liveSearchQuery.trim()}
-            onPress={() => openLiveSearch('products')}
-            style={[styles.primaryButton, { flex: 1 }, !liveSearchQuery.trim() && { opacity: 0.55 }]}
-          ><Text style={styles.primaryText}>{t(language, 'searchProducts')}</Text></Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !liveSearchQuery.trim() }}
-            disabled={!liveSearchQuery.trim()}
-            onPress={() => openLiveSearch('ideas')}
-            style={[styles.secondaryButton, { flex: 1 }, !liveSearchQuery.trim() && { opacity: 0.55 }]}
-          ><Text style={styles.secondaryText}>{t(language, 'searchGiftIdeas')}</Text></Pressable>
-        </View>
+        {liveSearchQuery.trim() ? liveSearchResults.length > 0
+          ? liveSearchResults.map((gift, index) => <View key={gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
+              <View style={styles.giftTop}>
+                <View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}>
+                  <GiftPreview gift={gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} />
+                </View>
+                <View style={styles.giftMain}>
+                  <Text style={styles.giftName}>{giftName(gift.id, gift.name, language)}</Text>
+                  <Text style={styles.giftMeta}>{categoryName(gift.category, language)}</Text>
+                  <Text style={styles.price}>{formatMoney(gift.price, language)}</Text>
+                  <Text style={styles.small}>{t(language, 'samplePrice')}</Text>
+                </View>
+              </View>
+              <View style={styles.giftTags}>{gift.tags.map((tag) => <Text key={tag} style={styles.matchTag}>{tagName(tag, language)}</Text>)}</View>
+              <View style={styles.giftActions}>
+                <Pressable accessibilityRole="link" accessibilityLabel={`Αναζήτηση ${giftName(gift.id, gift.name, language)} στο Skroutz`} onPress={() => openLiveSearchResult(gift)} style={styles.linkAction}>
+                  <Text style={styles.linkText}>Αναζήτηση στο Skroutz</Text><ArrowUpRight size={14} color={colors.accent} />
+                </Pressable>
+              </View>
+            </View>)
+          : <View style={styles.emptyState}>
+              <Text style={styles.emptyCopy}>Δεν βρέθηκαν προϊόντα στον κατάλογο για αυτή την αναζήτηση</Text>
+              <Pressable accessibilityRole="link" accessibilityLabel="Αναζήτηση στο Skroutz" onPress={() => openSkroutzSearch(liveSearchQuery)} style={styles.primaryButton}>
+                <Text style={styles.primaryText}>Αναζήτηση στο Skroutz</Text>
+              </Pressable>
+            </View>
+          : null}
       </View>
       {embeddingPerson && (person.notes.trim() || person.tags.length > 0) ? <SemanticGiftRanker
         inputKey={embeddingKey}

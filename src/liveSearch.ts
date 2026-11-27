@@ -1,16 +1,25 @@
-import type { Language } from './i18n';
+import type { Gift } from './domain';
 
-export type LiveSearchType = 'products' | 'ideas';
+function normalizeSearchText(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+}
 
-export function liveSearchUrl(query: string, type: LiveSearchType, language: Language) {
-  const searchTerm = query.trim();
-  if (!searchTerm) throw new Error('Search query cannot be empty.');
+export function searchCatalog(query: string, catalog: Gift[]) {
+  const words = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
 
-  const localizedQuery = type === 'ideas'
-    ? `${searchTerm} ${language === 'el' ? 'ιδέες για δώρα' : 'gift ideas'}`
-    : searchTerm;
-  const shoppingFilter = type === 'products' ? '&tbm=shop' : '';
-  const languageCode = language === 'el' ? 'el' : 'en';
+  return catalog.filter((gift) => {
+    const searchableText = normalizeSearchText([
+      gift.title ?? gift.name,
+      gift.category,
+      gift.searchTerm ?? '',
+      ...gift.tags,
+    ].join(' '));
+    return words.every((word) => searchableText.includes(word)
+      || (word.endsWith('ς') && searchableText.includes(word.slice(0, -1))));
+  });
+}
 
-  return `https://www.google.com/search?hl=${languageCode}&gl=gr${shoppingFilter}&q=${encodeURIComponent(localizedQuery)}`;
+export function skroutzSearchUrl(query: string) {
+  return `https://www.skroutz.gr/search?keyphrase=${encodeURIComponent(query.trim())}`;
 }

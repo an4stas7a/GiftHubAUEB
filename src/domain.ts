@@ -4,15 +4,20 @@ export type Person = {
   photo: string | null;
   relationship: string;
   age: number;
+  gender?: GiftGender;
   birthday: string;
   budget: number;
   notes: string;
   tags: string[];
 };
 
+export type GiftGender = 'male' | 'female' | 'unisex';
+
 export type Gift = {
   id: string;
   name: string;
+  title?: string;
+  searchTerm?: string;
   category: string;
   price: number;
   retailer: string;
@@ -23,6 +28,9 @@ export type Gift = {
   imageCredit?: string | null;
   broadAppeal: number;
   noteSearch?: boolean;
+  gender?: GiftGender;
+  minAge?: number;
+  maxAge?: number;
 };
 
 export type Purchase = {
@@ -34,7 +42,7 @@ export type Purchase = {
 };
 
 export const TAG_GROUPS = {
-  Hobbies: ['baking', 'books', 'camping', 'cooking', 'cycling', 'gaming', 'gardening', 'hiking', 'music', 'photography', 'reading', 'running', 'travel'],
+  Hobbies: ['baking', 'books', 'camping', 'cooking', 'cycling', 'gaming', 'board-games', 'gardening', 'hiking', 'music', 'photography', 'reading', 'running', 'travel'],
   Lifestyle: ['coffee', 'fitness', 'minimalism', 'outdoors', 'pets', 'self-care', 'technology', 'weekends', 'wellness'],
   Style: ['colorful', 'cozy', 'modern', 'practical', 'retro', 'simple', 'sustainable'],
   'Clothing style': ['clothing-streetwear', 'clothing-classic', 'clothing-sporty', 'clothing-vintage', 'clothing-bohemian', 'clothing-minimalist'],
@@ -51,6 +59,7 @@ const NOTE_TAG_HINTS: Partial<Record<Tag, string[]>> = {
   cooking: ['cook', 'recipe', 'chef', 'μαγειρ', 'συνταγ', 'κουζιν'],
   cycling: ['bike', 'bicycle', 'cycling', 'ποδηλασ', 'ποδήλατ'],
   gaming: ['game', 'gaming', 'console', 'video game', 'pokemon', 'pokémon', 'trading card game', 'tcg', 'collectible card', 'παιχνίδ', 'κονσόλ', 'κάρτες pokemon', 'κάρτες pokémon'],
+  'board-games': ['board game', 'board games', 'tabletop', 'table top', 'επιτραπέζ'],
   gardening: ['garden', 'plant', 'gardening', 'κηπουρ', 'φυτ', 'βόταν'],
   hiking: ['hike', 'trail', 'πεζοπορ', 'μονοπάτ'],
   music: ['music', 'musician', 'artist', 'singer', 'song', 'album', 'vinyl', 'record', 'concert', 'ariana grande', 'olivia rodrigo', 'μουσικ', 'καλλιτεχν', 'τραγουδ', 'άλμπουμ', 'δισκ', 'βινυλ', 'συναυλ', 'πικαπ'],
@@ -114,6 +123,75 @@ const NOTE_GIFT_ALIASES: Record<string, string[]> = {
 
 function normalizeText(value: string) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+}
+
+function giftSearchText(gift: Gift) {
+  return normalizeText([
+    gift.id,
+    gift.name,
+    gift.title ?? '',
+    gift.category,
+    gift.searchTerm ?? '',
+  ].join(' '));
+}
+
+function inferredGiftGender(gift: Gift): GiftGender {
+  const text = giftSearchText(gift);
+  if (/(?:sauvage|bleu de chanel|oneblade|ανδρικ|for him|cologne|homme|(^|[^a-z])(?:men|mens|male)(?:$|[^a-z]))/.test(text)) {
+    return 'male';
+  }
+  if (/(?:libre|good girl|la vie est belle|airwrap|airstrait|γυναικ|κοσμημα|for her|femme|(^|[^a-z])(?:women|womens|woman|female)(?:$|[^a-z])|makeup|make-up|lipstick|mascara|foundation|hair styler|hair straightener|curling iron)/.test(text)) {
+    return 'female';
+  }
+  return 'unisex';
+}
+
+function inferredGiftAgeRange(gift: Gift): { minAge?: number; maxAge?: number } {
+  const text = giftSearchText(gift);
+  const petGift = /(?:\bpet\b|\bdog\b|\bcat\b|\bpuppy\b|\bkitten\b|κατοικιδ|σκυλ|γατ)/.test(text);
+  if (!petGift && /(?:senior|elderly|mobility|walker|rollator|walking aid|walking stick|cane|ηλικιω|κινητικ|μπαστουν|περιπατητ)/.test(text)) {
+    return { minAge: 55 };
+  }
+  if (/(?:teen|teenager|adolescent|εφηβ)/.test(text)) {
+    return { minAge: 13, maxAge: 19 };
+  }
+  if (!petGift && /(?:\btoys?\b|\bkids?\b|\bchildren\b|\bchild\b|\bjunior\b|\byouth\b|παιχνιδι|παιχνιδια|παιδικ)/.test(text)) {
+    return { maxAge: 17 };
+  }
+  return {};
+}
+
+function giftAgeRange(gift: Gift) {
+  if (gift.minAge !== undefined || gift.maxAge !== undefined) {
+    return { minAge: gift.minAge, maxAge: gift.maxAge };
+  }
+  const inferred = inferredGiftAgeRange(gift);
+  return inferred.minAge === undefined && inferred.maxAge === undefined ? null : inferred;
+}
+
+export function giftFitsRecipient(gift: Gift, recipient: Partial<Pick<Person, 'age' | 'gender'>>) {
+  const recipientGender = recipient.gender ?? 'unisex';
+  const giftGender = gift.gender && gift.gender !== 'unisex' ? gift.gender : inferredGiftGender(gift);
+  if (recipientGender === 'female' && giftGender === 'male') return false;
+  if (recipientGender === 'male' && giftGender === 'female') return false;
+
+  const ageRange = giftAgeRange(gift);
+  const age = recipient.age;
+  if (ageRange && typeof age === 'number' && Number.isFinite(age)) {
+    if (ageRange.minAge !== undefined && age < ageRange.minAge) return false;
+    if (ageRange.maxAge !== undefined && age > ageRange.maxAge) return false;
+  }
+  return true;
+}
+
+function giftAgeFitBoost(gift: Gift, recipientAge: number) {
+  const range = giftAgeRange(gift);
+  if (!range) return 0;
+  const minAge = range.minAge ?? 0;
+  const maxAge = range.maxAge ?? 100;
+  const width = Math.max(1, maxAge - minAge);
+  const midpoint = (minAge + maxAge) / 2;
+  return 0.1 * Math.max(0, 1 - Math.abs(recipientAge - midpoint) / (width / 2));
 }
 
 const NOTE_FILLER_WORDS = new Set([
@@ -206,7 +284,7 @@ export function noteIdeasNeedingMoreMatches(notes: string, matchedTermsByGift: s
 
 export function noteSearchQueries(idea: string) {
   const phrase = idea.trim().replace(/\s+/g, ' ');
-  return [phrase, `${phrase} gift ideas`];
+  return [phrase];
 }
 
 export function tagsFromNotes(notes: string) {
@@ -274,14 +352,15 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
   const trimmedNotes = person.notes.trim();
 
   const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
-  const ranked = gifts.map((gift) => {
+  const ranked = gifts.filter((gift) => giftFitsRecipient(gift, person)).map((gift) => {
     const overBudget = gift.price > person.budget * 1.15;
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
     const matchedNoteTerms = noteMatchesGift(trimmedNotes, gift);
     const noteMatch = matchedNoteTerms.length > 0;
     const matchedTags = gift.tags.filter((tag) => person.tags.includes(tag));
     const relevance = noteMatch ? 1 : matchedTags.length > 0 ? Math.min(0.82, 0.66 + (matchedTags.length - 1) * 0.08) : 0;
-    const score = relevance * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
+    const ageBoost = typeof person.age === 'number' && Number.isFinite(person.age) ? giftAgeFitBoost(gift, person.age) : 0;
+    const score = (relevance + ageBoost) * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
 
     const sourceInputMatched = noteMatch
       ? `notes: ${matchedNoteTerms.join(', ')}${matchedTags.length ? `; categories: ${matchedTags.join(', ')}` : ''}`
@@ -314,7 +393,7 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
 }
 
 export type SemanticRecommendationInput = {
-  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>;
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'> & Partial<Pick<Person, 'age' | 'gender'>>;
   gifts: Gift[];
   purchases: Pick<Purchase, 'personId' | 'giftId'>[];
 };
@@ -331,7 +410,7 @@ export function giftEmbeddingText(gift: Gift) {
 }
 
 export function semanticRecommendationKey(
-  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>,
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'> & Partial<Pick<Person, 'age' | 'gender'>>,
   gifts: Gift[],
   purchases: Purchase[],
 ) {
@@ -341,6 +420,8 @@ export function semanticRecommendationKey(
       budget: person.budget,
       notes: person.notes,
       tags: person.tags,
+      age: person.age,
+      gender: person.gender,
     },
     gifts,
     purchases: purchases
@@ -364,6 +445,9 @@ function isGift(value: unknown): value is Gift {
     && Array.isArray(value.tags)
     && value.tags.every((tag) => typeof tag === 'string')
     && (typeof value.image === 'string' || value.image === null)
+    && (value.gender === undefined || value.gender === 'male' || value.gender === 'female' || value.gender === 'unisex')
+    && (value.minAge === undefined || (typeof value.minAge === 'number' && Number.isFinite(value.minAge) && value.minAge >= 0))
+    && (value.maxAge === undefined || (typeof value.maxAge === 'number' && Number.isFinite(value.maxAge) && value.maxAge >= 0))
     && typeof value.broadAppeal === 'number';
 }
 
@@ -382,6 +466,8 @@ export function parseSemanticRecommendationKey(key: string): SemanticRecommendat
     typeof person.id !== 'string'
     || typeof person.budget !== 'number'
     || typeof person.notes !== 'string'
+    || (person.age !== undefined && (typeof person.age !== 'number' || !Number.isFinite(person.age)))
+    || (person.gender !== undefined && person.gender !== 'male' && person.gender !== 'female' && person.gender !== 'unisex')
     || !Array.isArray(person.tags)
     || !person.tags.every((tag) => typeof tag === 'string')
     || !value.gifts.every(isGift)
@@ -397,6 +483,8 @@ export function parseSemanticRecommendationKey(key: string): SemanticRecommendat
       budget: person.budget,
       notes: person.notes,
       tags: person.tags,
+      ...(typeof person.age === 'number' ? { age: person.age } : {}),
+      ...(person.gender === 'male' || person.gender === 'female' || person.gender === 'unisex' ? { gender: person.gender } : {}),
     },
     gifts: value.gifts,
     purchases: value.purchases,
@@ -429,7 +517,7 @@ export function cosineSimilarity(left: ArrayLike<number>, right: ArrayLike<numbe
 }
 
 export function scoreGiftsByEmbeddings(
-  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'>,
+  person: Pick<Person, 'id' | 'budget' | 'notes' | 'tags'> & Partial<Pick<Person, 'age' | 'gender'>>,
   gifts: Gift[],
   purchases: readonly Pick<Purchase, 'personId' | 'giftId'>[],
   profileEmbedding: ArrayLike<number>,
@@ -438,7 +526,7 @@ export function scoreGiftsByEmbeddings(
   if (!person.notes.trim() && person.tags.length === 0) return [];
 
   const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
-  return gifts.map((gift) => {
+  return gifts.filter((gift) => giftFitsRecipient(gift, person)).map((gift) => {
     const giftEmbedding = giftEmbeddings.get(gift.id);
     if (!giftEmbedding) throw new Error(`Missing embedding for gift "${gift.id}".`);
 
@@ -449,7 +537,8 @@ export function scoreGiftsByEmbeddings(
     const overBudget = gift.price > person.budget * 1.15;
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
     const relevance = Math.max(0, semanticSimilarity) + (noteMatch ? 0.1 : 0) + matchedTags.length * 0.02;
-    const score = relevance * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
+    const ageBoost = typeof person.age === 'number' && Number.isFinite(person.age) ? giftAgeFitBoost(gift, person.age) : 0;
+    const score = (relevance + ageBoost) * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
     const sourceInputMatched = noteMatch
       ? `notes: ${matchedNoteTerms.join(', ')}`
       : matchedTags.length
@@ -484,7 +573,11 @@ export function recommendationsAsJson(recommendations: ReturnType<typeof scoreGi
   })), null, 2);
 }
 
-export function noteSearchRecommendations(notes: string, matchedTermsByGift: string[][]) {
+export function noteSearchRecommendations(
+  notes: string,
+  matchedTermsByGift: string[][],
+  recipient?: Partial<Pick<Person, 'age' | 'gender'>>,
+) {
   return noteIdeasNeedingMoreMatches(notes, matchedTermsByGift).flatMap(({ idea, missingMatches }, ideaIndex) =>
     noteSearchQueries(idea).slice(0, missingMatches).map((query, queryIndex) => {
       const gift: Gift = {
@@ -511,7 +604,7 @@ export function noteSearchRecommendations(notes: string, matchedTermsByGift: str
         reason_for_recommendation: `Directly tied to the person's notes: ${idea}.`,
         source_input_matched: `notes: ${idea}`,
       };
-    }),
+    }).filter((result) => !recipient || giftFitsRecipient(result.gift, recipient)),
   );
 }
 
