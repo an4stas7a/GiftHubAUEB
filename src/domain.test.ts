@@ -63,6 +63,9 @@ test('board-games is available, inferred from notes, localized, and used in scor
   const gift: Gift = { id: 'board-game', name: 'Board game', category: 'Home', price: 30, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=board%20game', tags: ['board-games'], image: null, broadAppeal: 0.8 };
   const [result] = scoreGifts(person, [gift], []);
   assert.deepEqual(result?.matchedTags, ['board-games']);
+
+  const [displayNameResult] = scoreGifts({ ...person, tags: ['board games'] }, [gift], []);
+  assert.deepEqual(displayNameResult?.matchedTags, ['board-games']);
 });
 
 test('empty notes do not trigger broad default recommendations', () => {

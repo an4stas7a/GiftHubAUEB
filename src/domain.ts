@@ -41,6 +41,82 @@ export type Purchase = {
   liked: boolean | null;
 };
 
+export const HOBBIES = [
+  'anime',
+  'art',
+  'astronomy',
+  'baking',
+  'board games',
+  'camping',
+  'cars',
+  'chess',
+  'climbing',
+  'collecting',
+  'cooking',
+  'cycling',
+  'dancing',
+  'fishing',
+  'football',
+  'gaming',
+  'gardening',
+  'hiking',
+  'knitting',
+  'movies',
+  'music',
+  'photography',
+  'podcasts',
+  'pottery',
+  'reading',
+  'running',
+  'skiing',
+  'surfing',
+  'swimming',
+  'tennis',
+  'travel',
+  'woodworking',
+  'writing',
+  'yoga',
+] as const;
+
+export const LIFESTYLE = [
+  'astrology',
+  'cocktails',
+  'coffee',
+  'fitness',
+  'foodie',
+  'homebody',
+  'luxury',
+  'nightlife',
+  'outdoors',
+  'pets',
+  'self care',
+  'tea',
+  'technology',
+  'weekends',
+  'wellness',
+  'wine',
+  'work from home',
+] as const;
+
+export const STYLE = [
+  'artistic',
+  'classic',
+  'colorful',
+  'cozy',
+  'elegant',
+  'handmade',
+  'industrial',
+  'modern',
+  'playful',
+  'practical',
+  'retro',
+  'rustic',
+  'scandinavian',
+  'simple',
+  'sustainable',
+  'tech-forward',
+] as const;
+
 export const TAG_GROUPS = {
   Hobbies: ['baking', 'books', 'camping', 'cooking', 'cycling', 'gaming', 'board-games', 'gardening', 'hiking', 'music', 'photography', 'reading', 'running', 'travel'],
   Lifestyle: ['coffee', 'fitness', 'minimalism', 'outdoors', 'pets', 'self-care', 'technology', 'weekends', 'wellness'],
@@ -294,6 +370,10 @@ export function tagsFromNotes(notes: string) {
     .map(([tag]) => tag);
 }
 
+function normalizedTag(tag: string) {
+  return normalizeText(tag).replace(/[\s_]+/g, '-');
+}
+
 function noteMatchesGift(notes: string, gift: Gift) {
   const artists = musicArtistsFromNotes(notes);
   if (gift.id.startsWith('artist-album-')) {
@@ -357,7 +437,7 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
     const matchedNoteTerms = noteMatchesGift(trimmedNotes, gift);
     const noteMatch = matchedNoteTerms.length > 0;
-    const matchedTags = gift.tags.filter((tag) => person.tags.includes(tag));
+    const matchedTags = gift.tags.filter((tag) => person.tags.some((personTag) => normalizedTag(personTag) === normalizedTag(tag)));
     const relevance = noteMatch ? 1 : matchedTags.length > 0 ? Math.min(0.82, 0.66 + (matchedTags.length - 1) * 0.08) : 0;
     const ageBoost = typeof person.age === 'number' && Number.isFinite(person.age) ? giftAgeFitBoost(gift, person.age) : 0;
     const score = (relevance + ageBoost) * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
@@ -533,7 +613,7 @@ export function scoreGiftsByEmbeddings(
     const semanticSimilarity = cosineSimilarity(profileEmbedding, giftEmbedding);
     const matchedNoteTerms = noteMatchesGift(person.notes.trim(), gift);
     const noteMatch = matchedNoteTerms.length > 0;
-    const matchedTags = gift.tags.filter((tag) => person.tags.includes(tag));
+    const matchedTags = gift.tags.filter((tag) => person.tags.some((personTag) => normalizedTag(personTag) === normalizedTag(tag)));
     const overBudget = gift.price > person.budget * 1.15;
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
     const relevance = Math.max(0, semanticSimilarity) + (noteMatch ? 0.1 : 0) + matchedTags.length * 0.02;

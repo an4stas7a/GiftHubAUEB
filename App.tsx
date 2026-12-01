@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import Slider from '@react-native-community/slider';
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, ChevronRight, EllipsisVertical, Info,
+  ArrowLeft, ArrowUpRight, BookOpen, CalendarDays, ChevronsLeft, ChevronsRight, ChevronRight, EllipsisVertical, Heart, Info,
   Coffee, Dumbbell, Gift as GiftIcon, House, Laptop, Music2, PawPrint, Pencil,
   Plane, Plus, ShoppingBag, Sun, Tent, Trash2, Users, X, type LucideIcon,
 } from 'lucide-react-native';
@@ -17,7 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
-  noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type GiftGender, type Person, type Purchase,
+  HOBBIES, LIFESTYLE, STYLE, noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type GiftGender, type Person, type Purchase,
 } from './src/domain';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
@@ -25,6 +25,7 @@ import { searchCatalog, skroutzSearchUrl } from './src/liveSearch';
 import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
 type Screen = 'people' | 'editor' | 'recommendations';
+type GiftSortMode = 'recommended' | 'price-low-to-high' | 'price-high-to-low';
 type PersonDraft = Omit<Person, 'id'>;
 type Palette = ReturnType<typeof paletteFor>;
 const LanguageContext = createContext<Language>('el');
@@ -41,6 +42,11 @@ function Text(props: TextProps) {
 }
 
 const DEFAULT_BUDGET = 60;
+const LEGACY_INTEREST_TAGS: Record<string, string[]> = {
+  'board games': ['board-games'],
+  reading: ['books'],
+  'self care': ['self-care'],
+};
 
 function paletteFor(dark: boolean) {
   return dark
@@ -91,6 +97,7 @@ function makeStyles(c: Palette) {
     sectionTitle: { color: c.text, fontSize: 19, lineHeight: 25, fontWeight: '700', marginTop: 24, marginBottom: 12 },
     fieldLabel: { color: c.text, fontSize: 14, lineHeight: 20, fontWeight: '600', marginBottom: 7 },
     field: { minHeight: 50, borderWidth: 1, borderColor: c.line, borderRadius: 15, backgroundColor: c.surface, color: c.text, paddingHorizontal: 15, paddingVertical: 12, fontSize: 16 },
+    birthdayButton: { minHeight: 50, borderWidth: 1, borderColor: c.line, borderRadius: 15, backgroundColor: c.surface, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     multiline: { minHeight: 100, textAlignVertical: 'top' }, fieldGroup: { marginBottom: 17 },
     primaryButton: { minHeight: 52, borderRadius: 17, backgroundColor: c.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, shadowColor: c.accent, shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
     primaryText: { color: c.onAccent, fontSize: 16, fontWeight: '700' },
@@ -130,12 +137,26 @@ function makeStyles(c: Palette) {
     bestMatch: { color: c.accent, fontSize: 12, lineHeight: 18, fontWeight: '700', marginBottom: 3 },
     giftTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
     matchTag: { color: c.accent, fontSize: 12, lineHeight: 17, backgroundColor: c.accentSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
-    giftActions: { flexDirection: 'row', gap: 9, marginTop: 13 },
+    giftActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 13 },
     inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.line, borderRadius: 13, backgroundColor: c.surface, paddingHorizontal: 11 },
     linkAction: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5 }, linkText: { color: c.accent, fontSize: 13, fontWeight: '600' },
+    favoriteRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
     modalSheet: { backgroundColor: c.background, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30 },
     modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
+    calendarBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: '#0008' },
+    calendarCard: { width: '100%', maxWidth: 360, borderRadius: 22, padding: 18, backgroundColor: c.background, borderWidth: 1, borderColor: c.line },
+    calendarHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+    calendarNavGroup: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    calendarNavButton: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: c.surface },
+    calendarMonth: { color: c.text, fontSize: 17, fontWeight: '700' },
+    calendarWeekRow: { flexDirection: 'row', marginBottom: 5 },
+    calendarWeekday: { width: '14.2857%', color: c.muted, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+    calendarDays: { flexDirection: 'row', flexWrap: 'wrap' },
+    calendarDay: { width: '14.2857%', height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
+    calendarDaySelected: { backgroundColor: c.accent },
+    calendarDayText: { color: c.text, fontSize: 15 },
+    calendarDayTextSelected: { color: c.onAccent, fontWeight: '700' },
     feedbackRow: { flexDirection: 'row', gap: 8, marginTop: 7 },
     feedbackChoice: { flex: 1, minHeight: 42, borderRadius: 8, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' },
     feedbackChoiceActive: { borderColor: c.accent, backgroundColor: c.accentSoft }, feedbackText: { color: c.muted, fontSize: 13, fontWeight: '600' },
@@ -244,6 +265,15 @@ function validBirthday(value: string) {
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return date.getFullYear() === Number(match[1]) && date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3]);
 }
+function birthdayInputLabel(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1].slice(-2)}` : value;
+}
+function birthdayDate(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match || !validBirthday(value)) return localDate(new Date());
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
 
 function IconButton({ icon: Icon, label, onPress, colors, styles }: {
   icon: LucideIcon; label: string; onPress: () => void; colors: Palette; styles: ReturnType<typeof makeStyles>;
@@ -276,11 +306,18 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('people');
   const [people, setPeople] = useState<Person[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [favorites, setFavorites] = useState<Gift[]>([]);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [editorReturnScreen, setEditorReturnScreen] = useState<Screen>('people');
   const [draft, setDraft] = useState<PersonDraft>(blankDraft());
+  const [birthdayCalendarOpen, setBirthdayCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const date = birthdayDate(blankDraft().birthday);
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
   const [ceiling, setCeiling] = useState(DEFAULT_BUDGET);
+  const [giftSortMode, setGiftSortMode] = useState<GiftSortMode>('recommended');
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [purchaseGiftId, setPurchaseGiftId] = useState<string | null>(null);
@@ -294,12 +331,12 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setLanguage(data.language); })
+    loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setFavorites(data.favorites); setLanguage(data.language); })
       .catch(() => setStorageError(true)).finally(() => setReady(true));
   }, []);
   useEffect(() => {
-    if (ready) saveAppData({ people, purchases, language }).catch(() => setStorageError(true));
-  }, [ready, people, purchases, language]);
+    if (ready) saveAppData({ people, purchases, favorites, language }).catch(() => setStorageError(true));
+  }, [ready, people, purchases, favorites, language]);
 
   const dateLabel = (date: Date, options: Intl.DateTimeFormatOptions) => localizedDate(date, options, language);
   const showAlert = (title: string, message: string, buttons?: Parameters<typeof Alert.alert>[2]) => {
@@ -337,8 +374,12 @@ export default function App() {
     if (!validBirthday(draft.birthday)) { showAlert(t(language, 'birthdayFormatError'), t(language, 'birthdayFormatErrorBody')); return; }
     const saved: Person = { ...draft, name: draft.name.trim(), relationship: draft.relationship.trim(), age: Math.max(0, Number(draft.age) || 0), gender: draft.gender ?? 'unisex', budget: Math.round(draft.budget), id: editingPersonId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
     setPeople((current) => editingPersonId ? current.map((item) => item.id === editingPersonId ? saved : item) : [...current, saved]);
-    if (!editingPersonId) setSelectedPersonId(saved.id);
-    setScreen(editorReturnScreen);
+    if (editingPersonId) setScreen(editorReturnScreen);
+    else {
+      setSelectedPersonId(saved.id);
+      setCeiling(saved.budget);
+      setScreen('recommendations');
+    }
   }
   function deletePerson() {
     if (!editingPersonId) return;
@@ -370,6 +411,11 @@ export default function App() {
   function updateLiked(purchase: Purchase, value: boolean | null) {
     setPurchases((current) => current.map((item) => item === purchase ? { ...item, liked: value } : item));
   }
+  function toggleFavorite(gift: Gift) {
+    setFavorites((current) => current.some((item) => item.id === gift.id)
+      ? current.filter((item) => item.id !== gift.id)
+      : [...current, gift]);
+  }
   async function openRetailer(item: Gift) {
     try { await Linking.openURL(item.url); }
     catch { showAlert(t(language, 'retailerError'), t(language, 'retailerErrorBody')); }
@@ -396,6 +442,11 @@ export default function App() {
   function updateDraft<Key extends keyof PersonDraft>(key: Key, value: PersonDraft[Key]) {
     setDraft((current) => ({ ...current, [key]: value }));
   }
+  function openBirthdayCalendar() {
+    const date = birthdayDate(draft.birthday);
+    setCalendarMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    setBirthdayCalendarOpen(true);
+  }
   const sortedPeople = [...people].sort((a, b) => daysUntilBirthday(a.birthday) - daysUntilBirthday(b.birthday));
   if (!ready) return <SafeAreaProvider><LanguageContext.Provider value={language}><SafeAreaView style={[styles.safe, { alignItems: 'center', justifyContent: 'center' }]}><StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} /><Text style={styles.muted}>{t(language, 'loading')}</Text></SafeAreaView></LanguageContext.Provider></SafeAreaProvider>;
 
@@ -408,6 +459,15 @@ export default function App() {
       </View>
     </View>
   );
+
+  const weekStartsOn = language === 'el' ? 1 : 0;
+  const weekdayLabels = Array.from({ length: 7 }, (_, index) => {
+    const weekday = (weekStartsOn + index) % 7;
+    return new Intl.DateTimeFormat(language === 'el' ? 'el-GR' : 'en-US', { weekday: 'short' }).format(new Date(2023, 0, 1 + weekday));
+  });
+  const firstDayOffset = (calendarMonth.getDay() - weekStartsOn + 7) % 7;
+  const daysInCalendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+  const selectedBirthdayDate = birthdayDate(draft.birthday);
 
   const editorScreen = <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
@@ -433,14 +493,28 @@ export default function App() {
           </Pressable>;
         })}</View>
       </View>
-      <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'birthday')}</Text><TextInput accessibilityLabel={t(language, 'birthday')} value={draft.birthday} onChangeText={(value) => updateDraft('birthday', value)} style={styles.field} keyboardType="numbers-and-punctuation" maxLength={10} /><Text style={[styles.small, { marginTop: 5 }]}>{t(language, 'birthdayFormat')}</Text></View>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldLabel}>{t(language, 'birthday')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t(language, 'birthday')}: ${birthdayInputLabel(draft.birthday)}`} accessibilityHint={t(language, 'birthdayFormat')} onPress={openBirthdayCalendar} style={styles.birthdayButton}>
+          <Text style={styles.body}>{birthdayInputLabel(draft.birthday)}</Text><CalendarDays size={19} color={colors.accent} />
+        </Pressable>
+        <Text style={[styles.small, { marginTop: 5 }]}>{t(language, 'birthdayFormat')}</Text>
+      </View>
       <View style={styles.fieldGroup}>
         <Text style={styles.fieldLabel}>{t(language, 'whatTheyLike')}</Text>
-        {Object.entries(TAG_GROUPS).map(([group, tags]) => <View key={group} style={styles.tagGroup}>
+        {Object.entries(TAG_GROUPS).filter(([group]) => group !== 'Clothing style').map(([group, tags]) => <View key={group} style={styles.tagGroup}>
           <Text style={styles.tagGroupTitle}>{copy(language, group)}</Text>
-          <View style={styles.tagWrap}>{tags.map((tag) => {
-            const selected = draft.tags.includes(tag);
-            return <Pressable key={tag} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setDraft((current) => ({ ...current, tags: selected ? current.tags.filter((item) => item !== tag) : [...current.tags, tag] }))} style={[styles.tag, selected && styles.tagSelected]}>
+          <View style={styles.tagWrap}>{(group === 'Hobbies'
+            ? HOBBIES
+            : group === 'Lifestyle'
+              ? [...LIFESTYLE, ...tags.filter((tag) => draft.tags.includes(tag) && !LIFESTYLE.some((lifestyleTag) => [lifestyleTag, ...(LEGACY_INTEREST_TAGS[lifestyleTag] ?? [])].includes(tag)))]
+              : group === 'Style'
+                ? STYLE
+              : tags).map((tag) => {
+            const legacyTags = LEGACY_INTEREST_TAGS[tag] ?? [];
+            const selectionTags = [tag, ...legacyTags];
+            const selected = selectionTags.some((item) => draft.tags.includes(item));
+            return <Pressable key={tag} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setDraft((current) => ({ ...current, tags: selected ? current.tags.filter((item) => !selectionTags.includes(item)) : [...current.tags, tag] }))} style={[styles.tag, selected && styles.tagSelected]}>
               <Text style={[styles.tagText, selected && styles.tagTextSelected]}>{tagName(tag, language)}</Text>
             </Pressable>;
           })}</View>
@@ -519,12 +593,31 @@ export default function App() {
     const recommendations = semanticRanked?.key === embeddingKey
       ? [...ranked, ...noteSearchResults]
       : [...ranked.filter((result) => result.noteMatch), ...noteSearchResults, ...ranked.filter((result) => !result.noteMatch)];
+    const sortedRecommendations = giftSortMode === 'recommended'
+      ? recommendations
+      : [...recommendations].sort((a, b) => {
+        const priceDifference = a.gift.price - b.gift.price;
+        return giftSortMode === 'price-low-to-high' ? priceDifference : -priceDifference;
+      });
+    const sortOptions = [
+      { value: 'recommended', label: 'sortRecommended' },
+      { value: 'price-low-to-high', label: 'sortPriceLowToHigh' },
+      { value: 'price-high-to-low', label: 'sortPriceHighToLow' },
+    ] as const;
     const feedbackPurchases = purchases.filter((purchase) => purchase.personId === person.id);
     const noteIdeas = noteIdeasFromNotes(person.notes);
     return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
       {header(t(language, 'recommendations'), () => setScreen('people'), { icon: Pencil, label: t(language, 'editPerson'), onPress: () => openEditor(person) })}
       <View style={styles.personSummary}><Text style={styles.title}>{t(language, 'personGifts', { name: person.name })}</Text><Text style={styles.subtitle}><NativeText>{person.relationship}</NativeText> | {t(language, 'age')} {person.age} | {birthday ? dateLabel(birthday, { month: 'long', day: 'numeric', year: 'numeric' }) : person.birthday} | {daysLeft === 0 ? t(language, 'birthdayToday') : t(language, 'birthdayAway', { days: daysLeft })}</Text>
         {person.notes.trim() ? <View style={styles.noteBox}><Text style={[styles.small, { color: colors.accent, marginBottom: 3 }]}>{t(language, 'youNoted')}</Text><NativeText style={styles.noteText}>{person.notes}</NativeText></View> : null}</View>
+      <View>
+        <Text style={styles.sectionTitle}>{t(language, 'favorites')}</Text>
+        {favorites.length === 0 ? <Text style={styles.muted}>{t(language, 'noFavorites')}</Text> : favorites.map((gift) => <View key={gift.id} style={styles.favoriteRow}>
+          <View style={styles.giftMain}><Text style={styles.giftName}>{giftName(gift.id, gift.name, language)}</Text><Text style={styles.giftMeta}>{formatMoney(gift.price, language)}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(gift.id, gift.name, language), retailer: gift.retailer })} onPress={() => openRetailer(gift)} style={styles.linkAction}><ArrowUpRight size={16} color={colors.accent} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'removeFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: true }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}><Heart size={18} color={colors.accent} fill={colors.accent} /></Pressable>
+        </View>)}
+      </View>
       {noteIdeas.length > 0 ? <View>
         <Text style={styles.sectionTitle}>{t(language, 'noteIdeasTitle')}</Text>
         <Text style={[styles.small, { marginBottom: 10 }]}>{t(language, 'noteIdeasDescription')}</Text>
@@ -562,6 +655,9 @@ export default function App() {
                 <Pressable accessibilityRole="link" accessibilityLabel={`Αναζήτηση ${giftName(gift.id, gift.name, language)} στο Skroutz`} onPress={() => openLiveSearchResult(gift)} style={styles.linkAction}>
                   <Text style={styles.linkText}>Αναζήτηση στο Skroutz</Text><ArrowUpRight size={14} color={colors.accent} />
                 </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={t(language, favorites.some((item) => item.id === gift.id) ? 'removeFavorite' : 'addFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: favorites.some((item) => item.id === gift.id) }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}>
+                  <Heart size={18} color={favorites.some((item) => item.id === gift.id) ? colors.accent : colors.text} fill={favorites.some((item) => item.id === gift.id) ? colors.accent : 'transparent'} />
+                </Pressable>
               </View>
             </View>)
           : <View style={styles.emptyState}>
@@ -581,13 +677,22 @@ export default function App() {
       <View style={{ marginTop: 20 }}><View style={styles.sliderHeader}><Text style={styles.fieldLabel}>{t(language, 'priceCeiling')}</Text><Text style={styles.sliderValue}>{formatMoney(ceiling, language)}</Text></View>
         <Slider accessibilityLabel={t(language, 'priceCeiling')} minimumValue={10} maximumValue={300} step={5} value={ceiling} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={setCeiling} style={styles.slider} />
         <Text style={styles.small}>{t(language, 'overBudgetMoves')}</Text></View>
-      {recommendations.map((result, index) => {
+      <View style={{ marginTop: 16, marginBottom: 4 }}>
+        <Text style={[styles.fieldLabel, { marginBottom: 8 }]}>{t(language, 'sortBy')}</Text>
+        <View style={styles.tagWrap}>{sortOptions.map((option) => {
+          const selected = giftSortMode === option.value;
+          return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setGiftSortMode(option.value)} style={[styles.tag, selected && styles.tagSelected]}>
+            <Text style={[styles.tagText, selected && styles.tagTextSelected]}>{t(language, option.label)}</Text>
+          </Pressable>;
+        })}</View>
+      </View>
+      {sortedRecommendations.map((result, index) => {
         const semanticSimilarity = 'semanticSimilarity' in result && typeof result.semanticSimilarity === 'number'
           ? result.semanticSimilarity
           : undefined;
         return <View key={result.gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
           <View style={styles.giftTop}><View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}><GiftPreview gift={result.gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} /></View><View style={styles.giftMain}>
-            {index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
+            {giftSortMode === 'recommended' && index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
               ? t(language, 'recommendationReasonSemantic', { score: semanticSimilarity.toFixed(2) })
               : result.noteMatch
                 ? t(language, 'recommendationReasonNotes', { terms: result.matchedNoteTerms.join(', ') })
@@ -597,6 +702,9 @@ export default function App() {
             {result.overBudget ? <Text style={[styles.matchTag, { color: colors.warning, backgroundColor: 'transparent' }]}>{t(language, 'aboveBudget')}</Text> : null}{result.alreadyBought ? <Text style={styles.small}>{t(language, 'boughtBefore')}</Text> : null}</View>
           <View style={styles.giftActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(result.gift.id, result.gift.name, language), retailer: result.gift.retailer })} onPress={() => openRetailer(result.gift)} style={styles.linkAction}><Text style={styles.linkText}>{t(language, 'viewAt', { retailer: result.gift.retailer })}</Text><ArrowUpRight size={14} color={colors.accent} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={t(language, favorites.some((item) => item.id === result.gift.id) ? 'removeFavorite' : 'addFavorite', { gift: giftName(result.gift.id, result.gift.name, language) })} accessibilityState={{ selected: favorites.some((item) => item.id === result.gift.id) }} onPress={() => toggleFavorite(result.gift)} style={styles.inlineAction}>
+              <Heart size={18} color={favorites.some((item) => item.id === result.gift.id) ? colors.accent : colors.text} fill={favorites.some((item) => item.id === result.gift.id) ? colors.accent : 'transparent'} />
+            </Pressable>
             {!result.gift.noteSearch ? <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(result.gift.id, result.gift.name, language) })} onPress={() => { setPurchaseGiftId(result.gift.id); setPaidPrice(String(result.gift.price)); }} style={styles.inlineAction}><ShoppingBag size={15} color={colors.text} /></Pressable> : null}
           </View>
         </View>;
@@ -623,6 +731,47 @@ export default function App() {
     <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
     <BirthdayWallpaper width={windowWidth} height={windowHeight} />
     {screen === 'people' ? peopleScreen : screen === 'editor' ? editorScreen : recommendationScreen}
+    <Modal visible={birthdayCalendarOpen} transparent animationType="fade" onRequestClose={() => setBirthdayCalendarOpen(false)}>
+      <View style={styles.calendarBackdrop}>
+        <View style={styles.calendarCard}>
+          <View style={styles.calendarHeader}>
+            <View style={styles.calendarNavGroup}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'previousYear')} onPress={() => setCalendarMonth((current) => new Date(current.getFullYear() - 1, current.getMonth(), 1))} style={styles.calendarNavButton}>
+                <ChevronsLeft size={17} color={colors.text} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'previousMonth')} onPress={() => setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))} style={styles.calendarNavButton}>
+                <ArrowLeft size={17} color={colors.text} />
+              </Pressable>
+            </View>
+            <Text style={styles.calendarMonth}>{new Intl.DateTimeFormat(language === 'el' ? 'el-GR' : 'en-US', { month: 'long', year: 'numeric' }).format(calendarMonth)}</Text>
+            <View style={styles.calendarNavGroup}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'nextMonth')} onPress={() => setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))} style={styles.calendarNavButton}>
+                <ChevronRight size={17} color={colors.text} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'nextYear')} onPress={() => setCalendarMonth((current) => new Date(current.getFullYear() + 1, current.getMonth(), 1))} style={styles.calendarNavButton}>
+                <ChevronsRight size={17} color={colors.text} />
+              </Pressable>
+            </View>
+          </View>
+          <View style={styles.calendarWeekRow}>{weekdayLabels.map((weekday, index) => <Text key={`${weekday}-${index}`} style={styles.calendarWeekday}>{weekday}</Text>)}</View>
+          <View style={styles.calendarDays}>
+            {Array.from({ length: 42 }, (_, index) => {
+              const day = index - firstDayOffset + 1;
+              if (day < 1 || day > daysInCalendarMonth) return <View key={index} style={styles.calendarDay} />;
+              const date = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
+              const selected = date.getTime() === selectedBirthdayDate.getTime();
+              const dateValue = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              return <Pressable key={index} accessibilityRole="button" accessibilityLabel={localizedDate(date, { dateStyle: 'full' }, language)} accessibilityState={{ selected }} onPress={() => { updateDraft('birthday', dateValue); setBirthdayCalendarOpen(false); }} style={[styles.calendarDay, selected && styles.calendarDaySelected]}>
+                <Text style={[styles.calendarDayText, selected && styles.calendarDayTextSelected]}>{day}</Text>
+              </Pressable>;
+            })}
+          </View>
+          <Pressable accessibilityRole="button" onPress={() => setBirthdayCalendarOpen(false)} style={[styles.secondaryButton, { marginTop: 12 }]}>
+            <Text style={styles.secondaryText}>{t(language, 'close')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
     <Modal visible={Boolean(purchaseGiftId)} transparent animationType="none" onRequestClose={() => setPurchaseGiftId(null)}>
       <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
         <View style={styles.modalHeader}><Text style={styles.personName}>{t(language, 'recordPurchase')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t(language, 'close')} onPress={() => setPurchaseGiftId(null)}><X size={22} color={colors.text} /></Pressable></View>
