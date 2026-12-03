@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, TAG_GROUPS, tagsFromNotes, type Gift, type Person } from './domain';
+import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, HOBBIES, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, TAG_GROUPS, tagsFromNotes, toggleProfileFavorite, type Gift, type Person } from './domain';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
 import { searchCatalog, skroutzSearchUrl } from './liveSearch';
+
+test('favorites are isolated by profile when adding and removing gifts', () => {
+  const gift: Gift = { id: 'gift-1', name: 'Gift', category: 'Home', price: 20, retailer: 'Skroutz', url: '', tags: [], image: null, broadAppeal: 1 };
+  const profileOneFavorites = toggleProfileFavorite({}, 'profile-1', gift);
+  assert.deepEqual(profileOneFavorites['profile-1'], [gift]);
+  assert.deepEqual(profileOneFavorites['profile-2'], undefined);
+
+  const profileTwoFavorites = toggleProfileFavorite(profileOneFavorites, 'profile-2', { ...gift, id: 'gift-2' });
+  assert.deepEqual(profileTwoFavorites['profile-1'], [gift]);
+  assert.deepEqual(profileTwoFavorites['profile-2']?.map(({ id }) => id), ['gift-2']);
+
+  const removed = toggleProfileFavorite(profileTwoFavorites, 'profile-1', gift);
+  assert.equal(removed['profile-1'], undefined);
+  assert.deepEqual(removed['profile-2']?.map(({ id }) => id), ['gift-2']);
+});
 
 test('live search matches every query word across catalog gift fields, case-insensitively', () => {
   const gifts: Gift[] = [
@@ -52,6 +67,13 @@ test('rank by shared tags, demote over-budget gifts, and zero previously bought 
   assert.ok(results[0].matchedNoteTerms.includes('coffee'));
   assert.equal(results.find((result) => result.gift.id === 'over')?.score, 0.55);
   assert.equal(results.find((result) => result.gift.id === 'bought')?.score, 0);
+});
+
+test('removed hobbies are absent from hobby filter options', () => {
+  const hobbyOptions = HOBBIES as readonly string[];
+  assert.ok(!hobbyOptions.includes('surfing'));
+  assert.ok(!hobbyOptions.includes('tennis'));
+  assert.ok(!hobbyOptions.includes('writing'));
 });
 
 test('board-games is available, inferred from notes, localized, and used in scoring', () => {

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Gift, Person, Purchase } from './domain';
+import type { FavoritesByProfile, Person, Purchase } from './domain';
 import type { Language } from './i18n';
 
 const STORAGE_KEY = 'birthday-gift-planner.v1';
@@ -7,24 +7,27 @@ const STORAGE_KEY = 'birthday-gift-planner.v1';
 export type AppData = {
   people: Person[];
   purchases: Purchase[];
-  favorites: Gift[];
+  favoritesByProfile: FavoritesByProfile;
   language: Language;
 };
 
 export async function loadAppData(): Promise<AppData> {
   const saved = await AsyncStorage.getItem(STORAGE_KEY);
-  if (!saved) return { people: [], purchases: [], favorites: [], language: 'el' };
+  if (!saved) return { people: [], purchases: [], favoritesByProfile: {}, language: 'el' };
 
   try {
     const parsed = JSON.parse(saved) as Partial<AppData>;
+    const savedFavorites = parsed.favoritesByProfile;
     return {
       people: Array.isArray(parsed.people) ? parsed.people : [],
       purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
-      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+      favoritesByProfile: savedFavorites && typeof savedFavorites === 'object' && !Array.isArray(savedFavorites)
+        ? Object.fromEntries(Object.entries(savedFavorites).filter(([, gifts]) => Array.isArray(gifts)))
+        : {},
       language: parsed.language === 'en' ? 'en' : 'el',
     };
   } catch {
-    return { people: [], purchases: [], favorites: [], language: 'el' };
+    return { people: [], purchases: [], favoritesByProfile: {}, language: 'el' };
   }
 }
 

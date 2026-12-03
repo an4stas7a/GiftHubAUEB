@@ -17,7 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
-  HOBBIES, LIFESTYLE, STYLE, noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, type Gift, type GiftGender, type Person, type Purchase,
+  HOBBIES, LIFESTYLE, STYLE, noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person, type Purchase,
 } from './src/domain';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
@@ -58,6 +58,13 @@ function makeStyles(c: Palette) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background }, screen: { flex: 1, backgroundColor: 'transparent' },
     page: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 40, width: '100%', maxWidth: 1180, alignSelf: 'center' },
+    recommendationColumns: { flexDirection: 'row', alignItems: 'stretch', gap: 24, marginTop: 20 },
+    recommendationMain: { flex: 1, minWidth: 0 },
+    giftGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+    giftGridItem: { width: '48%' },
+    favoritesSidebar: { width: 300, flexShrink: 0, alignSelf: 'stretch', minHeight: 500 },
+    favoritesCard: { padding: 18, borderRadius: 24, backgroundColor: c.cardColors[0], borderWidth: 1, borderColor: c.line, shadowColor: '#4B3240', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+    favoritesTitle: { color: c.text, fontSize: 19, lineHeight: 25, fontWeight: '700', marginBottom: 8 },
     header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 25, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line, paddingBottom: 12 },
     homeHero: { backgroundColor: c.hero, borderRadius: 24, padding: 20, marginBottom: 20, borderWidth: 1, borderColor: c.line },
     heroBrand: { flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
@@ -140,7 +147,7 @@ function makeStyles(c: Palette) {
     giftActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 13 },
     inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.line, borderRadius: 13, backgroundColor: c.surface, paddingHorizontal: 11 },
     linkAction: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5 }, linkText: { color: c.accent, fontSize: 13, fontWeight: '600' },
-    favoriteRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
+    favoriteRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
     modalSheet: { backgroundColor: c.background, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30 },
     modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
@@ -306,7 +313,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('people');
   const [people, setPeople] = useState<Person[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [favorites, setFavorites] = useState<Gift[]>([]);
+  const [favoritesByProfile, setFavoritesByProfile] = useState<FavoritesByProfile>({});
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
   const [editorReturnScreen, setEditorReturnScreen] = useState<Screen>('people');
@@ -331,12 +338,12 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setFavorites(data.favorites); setLanguage(data.language); })
+    loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setFavoritesByProfile(data.favoritesByProfile); setLanguage(data.language); })
       .catch(() => setStorageError(true)).finally(() => setReady(true));
   }, []);
   useEffect(() => {
-    if (ready) saveAppData({ people, purchases, favorites, language }).catch(() => setStorageError(true));
-  }, [ready, people, purchases, favorites, language]);
+    if (ready) saveAppData({ people, purchases, favoritesByProfile, language }).catch(() => setStorageError(true));
+  }, [ready, people, purchases, favoritesByProfile, language]);
 
   const dateLabel = (date: Date, options: Intl.DateTimeFormatOptions) => localizedDate(date, options, language);
   const showAlert = (title: string, message: string, buttons?: Parameters<typeof Alert.alert>[2]) => {
@@ -347,6 +354,7 @@ export default function App() {
   };
 
   const person = people.find((item) => item.id === selectedPersonId) ?? null;
+  const favorites = person ? favoritesByProfile[person.id] ?? [] : [];
   const liveSearchResults = useMemo(() => searchCatalog(liveSearchQuery, CATALOG), [liveSearchQuery]);
   const daysLeft = person ? daysUntilBirthday(person.birthday) : 0;
   const birthday = person ? nextBirthday(person.birthday) : null;
@@ -389,6 +397,11 @@ export default function App() {
     if (!deleteTargetId) return;
     setPeople((current) => current.filter((item) => item.id !== deleteTargetId));
     setPurchases((current) => current.filter((item) => item.personId !== deleteTargetId));
+    setFavoritesByProfile((current) => {
+      const updated = { ...current };
+      delete updated[deleteTargetId];
+      return updated;
+    });
     if (selectedPersonId === deleteTargetId || editingPersonId === deleteTargetId) {
       setSelectedPersonId(null);
       setEditingPersonId(null);
@@ -412,9 +425,8 @@ export default function App() {
     setPurchases((current) => current.map((item) => item === purchase ? { ...item, liked: value } : item));
   }
   function toggleFavorite(gift: Gift) {
-    setFavorites((current) => current.some((item) => item.id === gift.id)
-      ? current.filter((item) => item.id !== gift.id)
-      : [...current, gift]);
+    if (!person) return;
+    setFavoritesByProfile((current) => toggleProfileFavorite(current, person.id, gift));
   }
   async function openRetailer(item: Gift) {
     try { await Linking.openURL(item.url); }
@@ -606,18 +618,22 @@ export default function App() {
     ] as const;
     const feedbackPurchases = purchases.filter((purchase) => purchase.personId === person.id);
     const noteIdeas = noteIdeasFromNotes(person.notes);
-    return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
+    const recommendationHeader = <>
       {header(t(language, 'recommendations'), () => setScreen('people'), { icon: Pencil, label: t(language, 'editPerson'), onPress: () => openEditor(person) })}
       <View style={styles.personSummary}><Text style={styles.title}>{t(language, 'personGifts', { name: person.name })}</Text><Text style={styles.subtitle}><NativeText>{person.relationship}</NativeText> | {t(language, 'age')} {person.age} | {birthday ? dateLabel(birthday, { month: 'long', day: 'numeric', year: 'numeric' }) : person.birthday} | {daysLeft === 0 ? t(language, 'birthdayToday') : t(language, 'birthdayAway', { days: daysLeft })}</Text>
         {person.notes.trim() ? <View style={styles.noteBox}><Text style={[styles.small, { color: colors.accent, marginBottom: 3 }]}>{t(language, 'youNoted')}</Text><NativeText style={styles.noteText}>{person.notes}</NativeText></View> : null}</View>
-      <View>
-        <Text style={styles.sectionTitle}>{t(language, 'favorites')}</Text>
+    </>;
+    const favoritesPanel = (sidebar = false) => (
+      <View style={[styles.favoritesCard, sidebar && styles.favoritesSidebar]}>
+        <Text style={styles.favoritesTitle}>{t(language, 'favorites')}</Text>
         {favorites.length === 0 ? <Text style={styles.muted}>{t(language, 'noFavorites')}</Text> : favorites.map((gift) => <View key={gift.id} style={styles.favoriteRow}>
           <View style={styles.giftMain}><Text style={styles.giftName}>{giftName(gift.id, gift.name, language)}</Text><Text style={styles.giftMeta}>{formatMoney(gift.price, language)}</Text></View>
           <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(gift.id, gift.name, language), retailer: gift.retailer })} onPress={() => openRetailer(gift)} style={styles.linkAction}><ArrowUpRight size={16} color={colors.accent} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'removeFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: true }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}><Heart size={18} color={colors.accent} fill={colors.accent} /></Pressable>
         </View>)}
       </View>
+    );
+    const recommendationContent = <>
       {noteIdeas.length > 0 ? <View>
         <Text style={styles.sectionTitle}>{t(language, 'noteIdeasTitle')}</Text>
         <Text style={[styles.small, { marginBottom: 10 }]}>{t(language, 'noteIdeasDescription')}</Text>
@@ -686,11 +702,11 @@ export default function App() {
           </Pressable>;
         })}</View>
       </View>
-      {sortedRecommendations.map((result, index) => {
+      <View style={windowWidth >= 900 ? styles.giftGrid : undefined}>{sortedRecommendations.map((result, index) => {
         const semanticSimilarity = 'semanticSimilarity' in result && typeof result.semanticSimilarity === 'number'
           ? result.semanticSimilarity
           : undefined;
-        return <View key={result.gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
+        return <View key={result.gift.id} style={[styles.giftRow, windowWidth >= 900 && styles.giftGridItem, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
           <View style={styles.giftTop}><View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}><GiftPreview gift={result.gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} /></View><View style={styles.giftMain}>
             {giftSortMode === 'recommended' && index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
               ? t(language, 'recommendationReasonSemantic', { score: semanticSimilarity.toFixed(2) })
@@ -708,7 +724,7 @@ export default function App() {
             {!result.gift.noteSearch ? <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(result.gift.id, result.gift.name, language) })} onPress={() => { setPurchaseGiftId(result.gift.id); setPaidPrice(String(result.gift.price)); }} style={styles.inlineAction}><ShoppingBag size={15} color={colors.text} /></Pressable> : null}
           </View>
         </View>;
-      })}
+      })}</View>
       {recommendations.length === 0 ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'noGifts')}</Text> : null}
       {feedbackPurchases.length > 0 ? <View><Text style={styles.sectionTitle}>{t(language, 'pastGifts')}</Text>{feedbackPurchases.map((purchase, index) => {
         const boughtGift = CATALOG.find((item) => item.id === purchase.giftId)
@@ -722,6 +738,18 @@ export default function App() {
           })}</View>
         </View>;
       })}</View> : null}
+    </>;
+    return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
+      {recommendationHeader}
+      {windowWidth >= 900
+        ? <View style={styles.recommendationColumns}>
+            <View style={styles.recommendationMain}>{recommendationContent}</View>
+            {favoritesPanel(true)}
+          </View>
+        : <>
+            {recommendationContent}
+            {favoritesPanel()}
+          </>}
     </ScrollView></View>;
   })() : peopleScreen;
 

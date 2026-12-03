@@ -41,6 +41,19 @@ export type Purchase = {
   liked: boolean | null;
 };
 
+export type FavoritesByProfile = Record<string, Gift[]>;
+
+export function toggleProfileFavorite(favorites: FavoritesByProfile, profileId: string, gift: Gift): FavoritesByProfile {
+  const profileFavorites = favorites[profileId] ?? [];
+  const updatedFavorites = profileFavorites.some((item) => item.id === gift.id)
+    ? profileFavorites.filter((item) => item.id !== gift.id)
+    : [...profileFavorites, gift];
+  const updated = { ...favorites };
+  if (updatedFavorites.length > 0) updated[profileId] = updatedFavorites;
+  else delete updated[profileId];
+  return updated;
+}
+
 export const HOBBIES = [
   'anime',
   'art',
@@ -69,12 +82,9 @@ export const HOBBIES = [
   'reading',
   'running',
   'skiing',
-  'surfing',
   'swimming',
-  'tennis',
   'travel',
   'woodworking',
-  'writing',
   'yoga',
 ] as const;
 
