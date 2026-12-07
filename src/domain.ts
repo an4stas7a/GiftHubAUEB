@@ -88,6 +88,9 @@ export const HOBBIES = [
   'yoga',
 ] as const;
 
+export const REMOVED_LIFESTYLE_TAGS = ['nightlife', 'outdoors', 'weekends'] as const;
+const removedLifestyleTags = new Set<string>(REMOVED_LIFESTYLE_TAGS);
+
 export const LIFESTYLE = [
   'astrology',
   'cocktails',
@@ -96,13 +99,10 @@ export const LIFESTYLE = [
   'foodie',
   'homebody',
   'luxury',
-  'nightlife',
-  'outdoors',
   'pets',
   'self care',
   'tea',
   'technology',
-  'weekends',
   'wellness',
   'wine',
   'work from home',
@@ -127,16 +127,56 @@ export const STYLE = [
   'tech-forward',
 ] as const;
 
+export const hobbyFilterMappings: Record<string, { lifestyle: string[]; style: string[] }> = {
+  anime: { lifestyle: [], style: ['πολύχρωμο', 'παιχνιδιάρικο', 'μοντέρνο'] },
+  τέχνη: { lifestyle: [], style: ['καλλιτεχνικό', 'χειροποίητο', 'πολύχρωμο'] },
+  αστρονομία: { lifestyle: [], style: ['τεχνολογικά εξελιγμένο', 'μοντέρνο', 'λιτό'] },
+  ζαχαροπλαστική: { lifestyle: ['λάτρης του φαγητού'], style: ['κλασικό', 'χειροποίητο', 'πρακτικό'] },
+  επιτραπέζια: { lifestyle: [], style: ['παιχνιδιάρικο', 'κλασικό'] },
+  κάμπινγκ: { lifestyle: [], style: ['πρακτικό', 'άνετο', 'βιώσιμο'] },
+  αυτοκίνητα: { lifestyle: [], style: ['πρακτικό', 'μοντέρνο', 'τεχνολογικά εξελιγμένο'] },
+  σκάκι: { lifestyle: [], style: ['κλασικό', 'χειροποίητο', 'ρετρό', 'κομψό'] },
+  αναρρίχηση: { lifestyle: [], style: ['πρακτικό', 'άνετο'] },
+  συλλογή: { lifestyle: [], style: ['παιχνιδιάρικο', 'κλασικό', 'ρετρό'] },
+  μαγειρική: { lifestyle: ['λάτρης του φαγητού'], style: ['πρακτικό', 'κλασικό', 'μοντέρνο'] },
+  ποδηλασία: { lifestyle: [], style: ['πρακτικό', 'βιώσιμο', 'τεχνολογικά εξελιγμένο'] },
+  χορός: { lifestyle: [], style: ['καλλιτεχνικό', 'άνετο', 'κομψό'] },
+  ψάρεμα: { lifestyle: [], style: ['πρακτικό', 'άνετο'] },
+  ποδόσφαιρο: { lifestyle: [], style: ['άνετο', 'πρακτικό'] },
+  βιντεοπαιχνίδια: { lifestyle: [], style: ['τεχνολογικά εξελιγμένο', 'μοντέρνο', 'παιχνιδιάρικο'] },
+  κηπουρική: { lifestyle: [], style: ['βιώσιμο', 'ρουστίκ', 'πρακτικό', 'χειροποίητο'] },
+  πεζοπορία: { lifestyle: [], style: ['πρακτικό', 'άνετο', 'βιώσιμο'] },
+  πλέξιμο: { lifestyle: [], style: ['χειροποίητο', 'καλλιτεχνικό', 'άνετο', 'ρετρό'] },
+  ταινίες: { lifestyle: [], style: ['μοντέρνο', 'άνετο', 'τεχνολογικά εξελιγμένο'] },
+  μουσική: { lifestyle: [], style: ['καλλιτεχνικό', 'ρετρό', 'μοντέρνο'] },
+  φωτογραφία: { lifestyle: [], style: ['καλλιτεχνικό', 'ρετρό', 'τεχνολογικά εξελιγμένο', 'μοντέρνο'] },
+  podcast: { lifestyle: [], style: ['τεχνολογικά εξελιγμένο', 'μοντέρνο'] },
+  κεραμική: { lifestyle: [], style: ['χειροποίητο', 'καλλιτεχνικό', 'λιτό', 'σκανδιναβικό', 'ρουστίκ'] },
+  διάβασμα: { lifestyle: [], style: ['κλασικό', 'λιτό', 'άνετο'] },
+  τρέξιμο: { lifestyle: [], style: ['άνετο', 'πρακτικό', 'τεχνολογικά εξελιγμένο'] },
+  σκι: { lifestyle: [], style: ['πρακτικό', 'άνετο', 'τεχνολογικά εξελιγμένο'] },
+  κολύμβηση: { lifestyle: [], style: ['πρακτικό', 'άνετο'] },
+  ταξίδια: { lifestyle: [], style: ['πρακτικό', 'άνετο', 'βιώσιμο'] },
+  ξυλουργική: { lifestyle: [], style: ['χειροποίητο', 'ρουστίκ', 'βιομηχανικό', 'πρακτικό'] },
+  γιόγκα: { lifestyle: [], style: ['άνετο', 'λιτό', 'βιώσιμο', 'σκανδιναβικό'] },
+};
+
 export const TAG_GROUPS = {
   Hobbies: ['baking', 'books', 'camping', 'cooking', 'cycling', 'gaming', 'board-games', 'gardening', 'hiking', 'music', 'photography', 'reading', 'running', 'travel'],
-  Lifestyle: ['coffee', 'fitness', 'minimalism', 'outdoors', 'pets', 'self-care', 'technology', 'weekends', 'wellness'],
+  Lifestyle: ['coffee', 'fitness', 'minimalism', 'pets', 'self-care', 'technology', 'wellness'],
   Style: ['colorful', 'cozy', 'modern', 'practical', 'retro', 'simple', 'sustainable'],
   'Clothing style': ['clothing-streetwear', 'clothing-classic', 'clothing-sporty', 'clothing-vintage', 'clothing-bohemian', 'clothing-minimalist'],
 } as const;
 
+export function removeUnavailableLifestyleTags(tags: string[]) {
+  return tags.filter((tag) => !removedLifestyleTags.has(tag));
+}
+
 export const ALL_TAGS = Object.values(TAG_GROUPS).flat();
 export type Tag = (typeof TAG_GROUPS)[keyof typeof TAG_GROUPS][number];
-export const TAG = Object.fromEntries(ALL_TAGS.map((tag) => [tag, tag])) as Record<Tag, Tag>;
+const CATALOG_ONLY_TAGS = ['outdoors', 'weekends'] as const;
+type CatalogTag = Tag | (typeof CATALOG_ONLY_TAGS)[number];
+export const TAG = Object.fromEntries([...ALL_TAGS, ...CATALOG_ONLY_TAGS].map((tag) => [tag, tag])) as Record<CatalogTag, CatalogTag>;
 
 const NOTE_TAG_HINTS: Partial<Record<Tag, string[]>> = {
   baking: ['bake', 'pastry', 'cake', 'ζαχαροπλαστ', 'γλυκ', 'κέικ'],
@@ -232,6 +272,10 @@ function inferredGiftGender(gift: Gift): GiftGender {
   return 'unisex';
 }
 
+function giftGender(gift: Gift): GiftGender {
+  return gift.gender && gift.gender !== 'unisex' ? gift.gender : inferredGiftGender(gift);
+}
+
 function inferredGiftAgeRange(gift: Gift): { minAge?: number; maxAge?: number } {
   const text = giftSearchText(gift);
   const petGift = /(?:\bpet\b|\bdog\b|\bcat\b|\bpuppy\b|\bkitten\b|κατοικιδ|σκυλ|γατ)/.test(text);
@@ -257,9 +301,9 @@ function giftAgeRange(gift: Gift) {
 
 export function giftFitsRecipient(gift: Gift, recipient: Partial<Pick<Person, 'age' | 'gender'>>) {
   const recipientGender = recipient.gender ?? 'unisex';
-  const giftGender = gift.gender && gift.gender !== 'unisex' ? gift.gender : inferredGiftGender(gift);
-  if (recipientGender === 'female' && giftGender === 'male') return false;
-  if (recipientGender === 'male' && giftGender === 'female') return false;
+  const recipientGiftGender = giftGender(gift);
+  if (recipientGender === 'female' && recipientGiftGender === 'male') return false;
+  if (recipientGender === 'male' && recipientGiftGender === 'female') return false;
 
   const ageRange = giftAgeRange(gift);
   const age = recipient.age;
@@ -440,6 +484,7 @@ function noteMatchesGift(notes: string, gift: Gift) {
 
 export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[]) {
   const trimmedNotes = person.notes.trim();
+  const useGenderDefaults = !trimmedNotes && person.tags.length === 0 && person.gender !== undefined && person.gender !== 'unisex';
 
   const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
   const ranked = gifts.filter((gift) => giftFitsRecipient(gift, person)).map((gift) => {
@@ -467,17 +512,22 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
       overBudget,
       alreadyBought,
       noteMatch,
+      ...(useGenderDefaults ? { genderDefault: true } : {}),
       item_name: gift.name,
-      reason_for_recommendation: reasonForRecommendation,
-      source_input_matched: sourceInputMatched,
+      reason_for_recommendation: useGenderDefaults ? `Curated for a ${person.gender} recipient.` : reasonForRecommendation,
+      source_input_matched: useGenderDefaults ? `default gifts: ${person.gender}` : sourceInputMatched,
     };
   });
 
   return ranked
-    .filter((result) => result.noteMatch || result.matchedTags.length > 0)
+    .filter((result) => result.noteMatch || result.matchedTags.length > 0 || result.genderDefault)
     .sort((a, b) => Number(a.alreadyBought) - Number(b.alreadyBought)
       || Number(b.noteMatch) - Number(a.noteMatch)
+      || (useGenderDefaults
+        ? Number(giftGender(b.gift) === person.gender) - Number(giftGender(a.gift) === person.gender)
+        : 0)
       || b.score - a.score
+      || b.gift.broadAppeal - a.gift.broadAppeal
       || a.gift.name.localeCompare(b.gift.name))
     .slice(0, 20);
 }

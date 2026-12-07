@@ -19,6 +19,7 @@ import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
   HOBBIES, LIFESTYLE, STYLE, noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person, type Purchase,
 } from './src/domain';
+import { hobbyMappedTags, profileTagsWithHobbyMappings } from './src/hobbyFilters';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
 import { searchCatalog, skroutzSearchUrl } from './src/liveSearch';
@@ -355,11 +356,13 @@ export default function App() {
 
   const person = people.find((item) => item.id === selectedPersonId) ?? null;
   const favorites = person ? favoritesByProfile[person.id] ?? [] : [];
+  const mappedDraftTags = new Set(hobbyMappedTags(draft.tags));
+  const recommendationTags = person ? profileTagsWithHobbyMappings(person.tags) : [];
   const liveSearchResults = useMemo(() => searchCatalog(liveSearchQuery, CATALOG), [liveSearchQuery]);
   const daysLeft = person ? daysUntilBirthday(person.birthday) : 0;
   const birthday = person ? nextBirthday(person.birthday) : null;
   const embeddingPerson = person
-    ? { id: person.id, budget: ceiling, notes: person.notes, tags: person.tags, age: person.age, gender: person.gender ?? 'unisex' }
+    ? { id: person.id, budget: ceiling, notes: person.notes, tags: recommendationTags, age: person.age, gender: person.gender ?? 'unisex' }
     : null;
   const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
   const embeddingGifts = person ? [
@@ -525,8 +528,9 @@ export default function App() {
               : tags).map((tag) => {
             const legacyTags = LEGACY_INTEREST_TAGS[tag] ?? [];
             const selectionTags = [tag, ...legacyTags];
-            const selected = selectionTags.some((item) => draft.tags.includes(item));
-            return <Pressable key={tag} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setDraft((current) => ({ ...current, tags: selected ? current.tags.filter((item) => !selectionTags.includes(item)) : [...current.tags, tag] }))} style={[styles.tag, selected && styles.tagSelected]}>
+            const selected = selectionTags.some((item) => draft.tags.includes(item)) || mappedDraftTags.has(tag);
+            const mappedOnly = mappedDraftTags.has(tag) && !selectionTags.some((item) => draft.tags.includes(item));
+            return <Pressable key={tag} accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: mappedOnly }} disabled={mappedOnly} onPress={() => setDraft((current) => ({ ...current, tags: selected ? current.tags.filter((item) => !selectionTags.includes(item)) : [...current.tags, tag] }))} style={[styles.tag, selected && styles.tagSelected]}>
               <Text style={[styles.tagText, selected && styles.tagTextSelected]}>{tagName(tag, language)}</Text>
             </Pressable>;
           })}</View>
@@ -600,7 +604,7 @@ export default function App() {
     const giftsForPerson = embeddingGifts;
     const ranked = semanticRanked?.key === embeddingKey
       ? semanticRanked.recommendations
-      : scoreGifts({ ...person, budget: ceiling }, giftsForPerson, purchases);
+      : scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, giftsForPerson, purchases);
     const noteSearchResults = noteSearchRecommendations(person.notes, ranked.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms), person);
     const recommendations = semanticRanked?.key === embeddingKey
       ? [...ranked, ...noteSearchResults]
@@ -712,6 +716,8 @@ export default function App() {
               ? t(language, 'recommendationReasonSemantic', { score: semanticSimilarity.toFixed(2) })
               : result.noteMatch
                 ? t(language, 'recommendationReasonNotes', { terms: result.matchedNoteTerms.join(', ') })
+                : 'genderDefault' in result && result.genderDefault
+                  ? t(language, 'recommendationReasonGenderDefault')
                 : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text>{!result.gift.noteSearch ? <><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text></> : null}
           </View></View>
           <View style={styles.giftTags}>{result.matchedNoteTerms.map((term) => <Text key={`note-${term}`} style={[styles.matchTag, { color: colors.onAccent, backgroundColor: colors.accent }]}>{term}</Text>)}{result.matchedTags.map((tag) => <Text key={`tag-${tag}`} style={styles.matchTag}>{tagName(tag, language)}</Text>)}

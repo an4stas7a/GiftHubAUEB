@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { FavoritesByProfile, Person, Purchase } from './domain';
+import { removeUnavailableLifestyleTags, type FavoritesByProfile, type Person, type Purchase } from './domain';
 import type { Language } from './i18n';
 
 const STORAGE_KEY = 'birthday-gift-planner.v1';
@@ -19,7 +19,9 @@ export async function loadAppData(): Promise<AppData> {
     const parsed = JSON.parse(saved) as Partial<AppData>;
     const savedFavorites = parsed.favoritesByProfile;
     return {
-      people: Array.isArray(parsed.people) ? parsed.people : [],
+      people: Array.isArray(parsed.people)
+        ? parsed.people.map((person) => ({ ...person, tags: removeUnavailableLifestyleTags(person.tags) }))
+        : [],
       purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
       favoritesByProfile: savedFavorites && typeof savedFavorites === 'object' && !Array.isArray(savedFavorites)
         ? Object.fromEntries(Object.entries(savedFavorites).filter(([, gifts]) => Array.isArray(gifts)))

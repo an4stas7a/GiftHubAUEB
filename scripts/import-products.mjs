@@ -72,6 +72,11 @@ for (let i = 0; i < rawLines.length; i++) {
   const rawTags = parts[3]
     ? parts[3].split(',').map((tag) => tagAliases[tag.trim()] || tag.trim()).filter((tag) => validTags.has(tag))
     : ['practical', 'simple'];
+  const rawGender = parts[4]?.toLowerCase() ?? '';
+  if (rawGender && !['female', 'male', 'unisex'].includes(rawGender)) {
+    throw new Error(`Invalid gender "${parts[4]}" on line ${i + 1}; expected female, male, or unisex.`);
+  }
+  const gender = rawGender || 'unisex';
 
   let baseId = slugify(name) || `item-${i + 1}`;
   let id = baseId;
@@ -85,7 +90,7 @@ for (let i = 0; i < rawLines.length; i++) {
   const previewId = pickPreviewId(`${category} ${name} ${rawTags.join(' ')}`);
 
   newEntries.push(
-    `  gift(${JSON.stringify(id)}, ${JSON.stringify(name)}, ${JSON.stringify(category)}, ${price}, ${tagsCode}, 0.82, ${JSON.stringify(name)}, ${JSON.stringify(previewId)}),`
+    `  gift(${JSON.stringify(id)}, ${JSON.stringify(name)}, ${JSON.stringify(category)}, ${price}, ${tagsCode}, 0.82, ${JSON.stringify(name)}, ${JSON.stringify(previewId)}, { gender: ${JSON.stringify(gender)} }),`
   );
 }
 

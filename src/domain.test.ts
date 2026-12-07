@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, HOBBIES, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, TAG_GROUPS, tagsFromNotes, toggleProfileFavorite, type Gift, type Person } from './domain';
+import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, HOBBIES, hobbyFilterMappings, LIFESTYLE, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, removeUnavailableLifestyleTags, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, STYLE, TAG_GROUPS, tagsFromNotes, toggleProfileFavorite, type Gift, type Person } from './domain';
+import { hobbyMappedTags, profileTagsWithHobbyMappings } from './hobbyFilters';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
 import { searchCatalog, skroutzSearchUrl } from './liveSearch';
@@ -76,6 +77,25 @@ test('removed hobbies are absent from hobby filter options', () => {
   assert.ok(!hobbyOptions.includes('writing'));
 });
 
+test('removed lifestyle options are absent from filters and cleaned from saved interests', () => {
+  const removed = ['nightlife', 'outdoors', 'weekends'];
+  assert.ok(removed.every((tag) => !(LIFESTYLE as readonly string[]).includes(tag)));
+  assert.ok(removed.every((tag) => !(TAG_GROUPS.Lifestyle as readonly string[]).includes(tag)));
+  assert.deepEqual(removeUnavailableLifestyleTags(['coffee', ...removed, 'wellness']), ['coffee', 'wellness']);
+});
+
+test('hobbies automatically map to localized lifestyle and style filters', () => {
+  const hobbyLabels = new Set(HOBBIES.map((hobby) => tagName(hobby, 'el')));
+  const filterLabels = new Set([...LIFESTYLE, ...STYLE].map((tag) => tagName(tag, 'el')));
+  assert.deepEqual(Object.keys(hobbyFilterMappings).sort(), [...hobbyLabels].sort());
+  for (const mapping of Object.values(hobbyFilterMappings)) {
+    assert.ok([...mapping.lifestyle, ...mapping.style].every((label) => filterLabels.has(label)));
+  }
+
+  assert.deepEqual(hobbyMappedTags(['baking', 'cooking']), ['foodie', 'classic', 'handmade', 'practical', 'modern']);
+  assert.deepEqual(profileTagsWithHobbyMappings(['baking', 'cozy']), ['baking', 'cozy', 'foodie', 'classic', 'handmade', 'practical']);
+});
+
 test('board-games is available, inferred from notes, localized, and used in scoring', () => {
   assert.ok(TAG_GROUPS.Hobbies.includes('board-games'));
   assert.ok(tagsFromNotes('They enjoy board games').includes('board-games'));
@@ -98,6 +118,15 @@ test('empty notes do not trigger broad default recommendations', () => {
   ];
   const results = scoreGifts(person, gifts, [{ personId: 'p2', giftId: 'high', boughtAt: '2026-01-01', pricePaid: 20, liked: null }]);
   assert.deepEqual(results, []);
+
+  const genderGifts = [
+    { ...gifts[0]!, id: 'female', name: 'Curated female gift', gender: 'female' as const },
+    { ...gifts[0]!, id: 'male', name: 'Curated male gift', gender: 'male' as const },
+    { ...gifts[0]!, id: 'unisex', name: 'Curated unisex gift', gender: 'unisex' as const },
+  ];
+  const femaleResults = scoreGifts({ ...person, gender: 'female' }, genderGifts, []);
+  assert.deepEqual(femaleResults.map(({ gift }) => gift.id), ['female', 'unisex']);
+  assert.ok(femaleResults.every((result) => result.genderDefault));
 });
 
 test('embeddings rank semantically related catalog gifts without exact tag or note matches', () => {
