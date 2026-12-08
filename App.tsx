@@ -45,6 +45,7 @@ function Text(props: TextProps) {
 const DEFAULT_BUDGET = 60;
 const MAX_BUDGET = 2000;
 const INITIAL_SUBCATEGORY_GIFT_COUNT = 4;
+const INITIAL_LIVE_SEARCH_RESULT_COUNT = 20;
 const MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS = 20;
 const LEGACY_INTEREST_TAGS: Record<string, string[]> = {
   'board games': ['board-games'],
@@ -326,6 +327,7 @@ export default function App() {
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [paidPrice, setPaidPrice] = useState('');
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
+  const [liveSearchVisibleCount, setLiveSearchVisibleCount] = useState(INITIAL_LIVE_SEARCH_RESULT_COUNT);
   const [liked, setLiked] = useState<boolean | null>(null);
   const [semanticRanked, setSemanticRanked] = useState<{
     key: string;
@@ -352,21 +354,43 @@ export default function App() {
   const favorites = person ? favoritesByProfile[person.id] ?? [] : [];
   const hasRecommendationInterest = person ? hasHobbyOrLifestyleInterest(person.tags) : false;
   const mappedDraftTags = new Set(hobbyMappedTags(draft.tags));
-  const recommendationTags = person ? profileTagsWithHobbyMappings(person.tags) : [];
+  const recommendationTags = useMemo(() => person ? profileTagsWithHobbyMappings(person.tags) : [], [person]);
   const liveSearchResults = useMemo(() => searchCatalog(liveSearchQuery, CATALOG), [liveSearchQuery]);
+  const visibleLiveSearchResults = liveSearchResults.slice(0, liveSearchVisibleCount);
+  const canShowMoreLiveSearchResults = liveSearchVisibleCount < liveSearchResults.length;
+  const canShowLessLiveSearchResults = liveSearchVisibleCount > INITIAL_LIVE_SEARCH_RESULT_COUNT;
   const daysLeft = person ? daysUntilBirthday(person.birthday) : 0;
   const birthday = person ? nextBirthday(person.birthday) : null;
-  const embeddingPerson = person
+  const artistsForEmbedding = useMemo(() => person ? musicArtistsFromNotes(person.notes) : [], [person]);
+  const embeddingPerson = useMemo(() => person
     ? { id: person.id, budget: ceiling, notes: person.notes, tags: recommendationTags, age: person.age, gender: person.gender ?? 'unisex' }
-    : null;
-  const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
-  const embeddingGifts = person
+    : null, [person, ceiling, recommendationTags]);
+  const embeddingGifts = useMemo(() => person
     ? CATALOG.filter((item) => !(artistsForEmbedding.length > 0 && item.id === 'artist-vinyl'))
-    : [];
-  const embeddingKey = embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '';
+    : [], [person, artistsForEmbedding.length]);
+  const embeddingKey = useMemo(
+    () => embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '',
+    [embeddingPerson, embeddingGifts, purchases],
+  );
   const handleSemanticRanked = useCallback((key: string, recommendations: ReturnType<typeof scoreGiftsByEmbeddings>) => {
     setSemanticRanked({ key, recommendations });
   }, []);
+  const recommendationResults = useMemo(() => {
+    if (!person || !hasRecommendationInterest) return [];
+    const semanticRecommendations = semanticRanked?.key === embeddingKey ? semanticRanked.recommendations : null;
+    const matchedSemanticRecommendations = semanticRecommendations?.filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
+    const eligibleSemanticRecommendations = semanticRecommendations?.filter((result) =>
+      result.matchedTags.length === 0 || hasInterestOrNoteMatch(result.matchedTags, result.noteMatch),
+    );
+    const ranked = matchedSemanticRecommendations?.length
+      ? matchedSemanticRecommendations
+      : eligibleSemanticRecommendations?.slice(0, MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS)
+        ?? scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, embeddingGifts, purchases)
+          .filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
+    return semanticRecommendations
+      ? ranked
+      : [...ranked.filter((result) => result.noteMatch), ...ranked.filter((result) => !result.noteMatch)];
+  }, [person, hasRecommendationInterest, semanticRanked, embeddingKey, recommendationTags, ceiling, embeddingGifts, purchases]);
 
   function openEditor(existing?: Person) {
     setVisibleRecommendationCounts({});
@@ -443,6 +467,16 @@ export default function App() {
   async function openLiveSearchResult(item: Gift) {
     try { await Linking.openURL(item.url); }
     catch { showAlert(t(language, 'liveSearchError'), t(language, 'liveSearchErrorBody')); }
+  }
+  function updateLiveSearchQuery(query: string) {
+    setLiveSearchQuery(query);
+    setLiveSearchVisibleCount(INITIAL_LIVE_SEARCH_RESULT_COUNT);
+  }
+  function showMoreLiveSearchResults() {
+    setLiveSearchVisibleCount((current) => Math.min(current + INITIAL_LIVE_SEARCH_RESULT_COUNT, liveSearchResults.length));
+  }
+  function showFewerLiveSearchResults() {
+    setLiveSearchVisibleCount((current) => Math.max(current - INITIAL_LIVE_SEARCH_RESULT_COUNT, INITIAL_LIVE_SEARCH_RESULT_COUNT));
   }
   function openRecommendations(item: Person) {
     setSelectedPersonId(item.id);
@@ -611,23 +645,8 @@ export default function App() {
   </ScrollView></View>;
 
   const recommendationScreen = person ? (() => {
-    const artists = musicArtistsFromNotes(person.notes);
-    const giftsForPerson = embeddingGifts;
-    const semanticRecommendations = hasRecommendationInterest && semanticRanked?.key === embeddingKey ? semanticRanked.recommendations : null;
-    const matchedSemanticRecommendations = semanticRecommendations?.filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
-    const eligibleSemanticRecommendations = semanticRecommendations?.filter((result) =>
-      result.matchedTags.length === 0 || hasInterestOrNoteMatch(result.matchedTags, result.noteMatch),
-    );
-    const ranked = !hasRecommendationInterest
-      ? []
-      : matchedSemanticRecommendations?.length
-        ? matchedSemanticRecommendations
-        : eligibleSemanticRecommendations?.slice(0, MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS)
-          ?? scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, giftsForPerson, purchases)
-            .filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
-    const recommendations = semanticRecommendations
-      ? ranked
-      : [...ranked.filter((result) => result.noteMatch), ...ranked.filter((result) => !result.noteMatch)];
+    const artists = artistsForEmbedding;
+    const recommendations = recommendationResults;
     const sortedRecommendations = giftSortMode === 'recommended'
       ? recommendations
       : [...recommendations].sort((a, b) => {
@@ -662,14 +681,15 @@ export default function App() {
         <TextInput
           accessibilityLabel={t(language, 'liveSearchInput')}
           value={liveSearchQuery}
-          onChangeText={setLiveSearchQuery}
+          onChangeText={updateLiveSearchQuery}
           placeholder={t(language, 'liveSearchPlaceholder')}
           placeholderTextColor={colors.muted}
           returnKeyType="search"
           style={styles.field}
         />
         {liveSearchQuery.trim() ? liveSearchResults.length > 0
-          ? liveSearchResults.map((gift, index) => <View key={gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
+          ? <>
+            {visibleLiveSearchResults.map((gift, index) => <View key={gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
               <View style={styles.giftTop}>
                 <View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}>
                   <GiftPreview gift={gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} />
@@ -690,7 +710,26 @@ export default function App() {
                   <Heart size={18} color={favorites.some((item) => item.id === gift.id) ? colors.accent : colors.text} fill={favorites.some((item) => item.id === gift.id) ? colors.accent : 'transparent'} />
                 </Pressable>
               </View>
-            </View>)
+            </View>)}
+            {canShowMoreLiveSearchResults || canShowLessLiveSearchResults ? <View style={[styles.row, { gap: 10, marginTop: 14 }]}>
+              {canShowMoreLiveSearchResults ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(language, 'seeMore')}
+              onPress={showMoreLiveSearchResults}
+              style={[styles.secondaryButton, { alignSelf: 'flex-start' }]}
+              >
+              <Text style={styles.secondaryText}>{t(language, 'seeMore')}</Text>
+              </Pressable> : null}
+              {canShowLessLiveSearchResults ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(language, 'seeLess')}
+              onPress={showFewerLiveSearchResults}
+              style={[styles.secondaryButton, { alignSelf: 'flex-start' }]}
+              >
+              <Text style={styles.secondaryText}>{t(language, 'seeLess')}</Text>
+              </Pressable> : null}
+            </View> : null}
+          </>
           : <View style={styles.emptyState}>
               <Text style={styles.emptyCopy}>Δεν βρέθηκαν προϊόντα στον κατάλογο για αυτή την αναζήτηση</Text>
               <Pressable accessibilityRole="link" accessibilityLabel="Αναζήτηση στο Skroutz" onPress={() => openSkroutzSearch(liveSearchQuery)} style={styles.primaryButton}>
