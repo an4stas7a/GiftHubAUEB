@@ -27,7 +27,6 @@ export type Gift = {
   imageSource?: string | null;
   imageCredit?: string | null;
   broadAppeal: number;
-  noteSearch?: boolean;
   gender?: GiftGender;
   minAge?: number;
   maxAge?: number;
@@ -402,21 +401,6 @@ export function noteIdeasFromNotes(notes: string) {
   return [...new Map(ideas.map((idea) => [normalizeText(idea), capitalizeKnownNames(idea)])).values()].slice(0, 8);
 }
 
-export function noteIdeasNeedingMoreMatches(notes: string, matchedTermsByGift: string[][], minimumMatches = 2) {
-  return noteIdeasFromNotes(notes).map((idea) => {
-    const ideaTokens = new Set(normalizeText(idea).split(/[^\p{L}\p{N}]+/u).filter((token) => token.length > 1));
-    const matchedCount = matchedTermsByGift.filter((terms) =>
-      terms.some((term) => normalizeText(term).split(/[^\p{L}\p{N}]+/u).some((token) => ideaTokens.has(token))),
-    ).length;
-    return { idea, missingMatches: Math.max(0, minimumMatches - matchedCount) };
-  }).filter((result) => result.missingMatches > 0);
-}
-
-export function noteSearchQueries(idea: string) {
-  const phrase = idea.trim().replace(/\s+/g, ' ');
-  return [phrase];
-}
-
 export function tagsFromNotes(notes: string) {
   const normalizedNotes = normalizeText(notes);
   return (Object.entries(NOTE_TAG_HINTS) as [Tag, string[]][])
@@ -428,15 +412,9 @@ function normalizedTag(tag: string) {
   return normalizeText(tag).replace(/[\s_]+/g, '-');
 }
 
-function noteMatchesGift(notes: string, gift: Gift) {
-  const artists = musicArtistsFromNotes(notes);
-  if (gift.id.startsWith('artist-album-')) {
-    return artists.filter((artist) => normalizeText(gift.name).includes(normalizeText(artist)));
-  }
-
-  const normalizedNotes = normalizeText(notes);
+function createNoteMatcher(notes: string) {
   const noteTokens = new Set(
-    normalizedNotes
+    normalizeText(notes)
       .split(/[^\p{L}\p{N}]+/u)
       .map((token) => token.trim())
       .filter((token) => token.length > 1 && !NOTE_FILLER_WORDS.has(token)),
@@ -446,23 +424,44 @@ function noteMatchesGift(notes: string, gift: Gift) {
       .map((token) => [normalizeText(token), token] as const)
       .filter(([token]) => noteTokens.has(token)),
   );
+  return {
+    normalizedNotes: normalizeText(notes),
+    noteTokens,
+    originalTokens,
+    noteIdeas: noteIdeasFromNotes(notes),
+    artists: musicArtistsFromNotes(notes),
+  };
+}
 
+function noteMatchesGift(noteMatcher: ReturnType<typeof createNoteMatcher>, gift: Gift) {
+  if (gift.id.startsWith('artist-album-')) {
+    return noteMatcher.artists.filter((artist) => normalizeText(gift.name).includes(normalizeText(artist)));
+  }
+
+  const normalizedTitles = [gift.title, gift.name]
+    .filter((title): title is string => Boolean(title))
+    .map((title) => ` ${normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+  const matches: string[] = noteMatcher.noteIdeas.filter((idea) => {
+    const normalizedIdea = normalizeText(idea).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (!normalizedIdea) return false;
+    return normalizedTitles.some((title) => title.includes(` ${normalizedIdea} `));
+  });
   const candidatePhrases = [
     ...new Set([
       gift.name,
+      gift.title ?? '',
       gift.id.replace(/-/g, ' '),
       ...(NOTE_GIFT_ALIASES[gift.id] ?? []),
       ...(NOTE_GIFT_HINTS[gift.id] ?? []),
     ]),
   ];
 
-  const matches: string[] = [];
   for (const phrase of candidatePhrases) {
     const normalizedPhrase = normalizeText(phrase);
     if (!normalizedPhrase) continue;
 
     const escapedPhrase = normalizedPhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`(^|[^\\p{L}\\p{N}])${escapedPhrase}($|[^\\p{L}\\p{N}])`, 'u').test(normalizedNotes)) {
+    if (new RegExp(`(^|[^\\p{L}\\p{N}])${escapedPhrase}($|[^\\p{L}\\p{N}])`, 'u').test(noteMatcher.normalizedNotes)) {
       matches.push(phrase);
       continue;
     }
@@ -473,9 +472,9 @@ function noteMatchesGift(notes: string, gift: Gift) {
       .filter((token) => token.length > 1 && !NOTE_FILLER_WORDS.has(token));
 
     if (phraseTokens.length === 0) continue;
-    const matchedTokenCount = phraseTokens.filter((token) => noteTokens.has(token)).length;
+    const matchedTokenCount = phraseTokens.filter((token) => noteMatcher.noteTokens.has(token)).length;
     if (matchedTokenCount > 0 && (phraseTokens.length === 1 || matchedTokenCount >= 2)) {
-      matches.push(...phraseTokens.filter((token) => noteTokens.has(token)).map((token) => originalTokens.get(token) ?? token));
+      matches.push(...phraseTokens.filter((token) => noteMatcher.noteTokens.has(token)).map((token) => noteMatcher.originalTokens.get(token) ?? token));
     }
   }
 
@@ -484,18 +483,18 @@ function noteMatchesGift(notes: string, gift: Gift) {
 
 export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[]) {
   const trimmedNotes = person.notes.trim();
+  const noteMatcher = createNoteMatcher(trimmedNotes);
   const useGenderDefaults = !trimmedNotes && person.tags.length === 0 && person.gender !== undefined && person.gender !== 'unisex';
 
   const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
-  const ranked = gifts.filter((gift) => giftFitsRecipient(gift, person)).map((gift) => {
-    const overBudget = gift.price > person.budget * 1.15;
+  const ranked = gifts.filter((gift) => giftFitsRecipient(gift, person) && gift.price <= person.budget).map((gift) => {
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
-    const matchedNoteTerms = noteMatchesGift(trimmedNotes, gift);
+    const matchedNoteTerms = noteMatchesGift(noteMatcher, gift);
     const noteMatch = matchedNoteTerms.length > 0;
     const matchedTags = gift.tags.filter((tag) => person.tags.some((personTag) => normalizedTag(personTag) === normalizedTag(tag)));
     const relevance = noteMatch ? 1 : matchedTags.length > 0 ? Math.min(0.82, 0.66 + (matchedTags.length - 1) * 0.08) : 0;
     const ageBoost = typeof person.age === 'number' && Number.isFinite(person.age) ? giftAgeFitBoost(gift, person.age) : 0;
-    const score = (relevance + ageBoost) * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
+    const score = (relevance + ageBoost) * (alreadyBought ? 0 : 1);
 
     const sourceInputMatched = noteMatch
       ? `notes: ${matchedNoteTerms.join(', ')}${matchedTags.length ? `; categories: ${matchedTags.join(', ')}` : ''}`
@@ -509,7 +508,6 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
       matchedNoteTerms,
       matchedTags,
       score,
-      overBudget,
       alreadyBought,
       noteMatch,
       ...(useGenderDefaults ? { genderDefault: true } : {}),
@@ -528,8 +526,7 @@ export function scoreGifts(person: Person, gifts: Gift[], purchases: Purchase[])
         : 0)
       || b.score - a.score
       || b.gift.broadAppeal - a.gift.broadAppeal
-      || a.gift.name.localeCompare(b.gift.name))
-    .slice(0, 20);
+      || a.gift.name.localeCompare(b.gift.name));
 }
 
 export type SemanticRecommendationInput = {
@@ -665,20 +662,20 @@ export function scoreGiftsByEmbeddings(
 ) {
   if (!person.notes.trim() && person.tags.length === 0) return [];
 
+  const noteMatcher = createNoteMatcher(person.notes.trim());
   const personPurchases = purchases.filter((purchase) => purchase.personId === person.id);
-  return gifts.filter((gift) => giftFitsRecipient(gift, person)).map((gift) => {
+  return gifts.filter((gift) => giftFitsRecipient(gift, person) && gift.price <= person.budget).map((gift) => {
     const giftEmbedding = giftEmbeddings.get(gift.id);
     if (!giftEmbedding) throw new Error(`Missing embedding for gift "${gift.id}".`);
 
     const semanticSimilarity = cosineSimilarity(profileEmbedding, giftEmbedding);
-    const matchedNoteTerms = noteMatchesGift(person.notes.trim(), gift);
+    const matchedNoteTerms = noteMatchesGift(noteMatcher, gift);
     const noteMatch = matchedNoteTerms.length > 0;
     const matchedTags = gift.tags.filter((tag) => person.tags.some((personTag) => normalizedTag(personTag) === normalizedTag(tag)));
-    const overBudget = gift.price > person.budget * 1.15;
     const alreadyBought = personPurchases.some((purchase) => purchase.giftId === gift.id);
     const relevance = Math.max(0, semanticSimilarity) + (noteMatch ? 0.1 : 0) + matchedTags.length * 0.02;
     const ageBoost = typeof person.age === 'number' && Number.isFinite(person.age) ? giftAgeFitBoost(gift, person.age) : 0;
-    const score = (relevance + ageBoost) * (overBudget ? 0.55 : 1) * (alreadyBought ? 0 : 1);
+    const score = (relevance + ageBoost) * (alreadyBought ? 0 : 1);
     const sourceInputMatched = noteMatch
       ? `notes: ${matchedNoteTerms.join(', ')}`
       : matchedTags.length
@@ -691,7 +688,6 @@ export function scoreGiftsByEmbeddings(
       matchedTags,
       score,
       semanticSimilarity,
-      overBudget,
       alreadyBought,
       noteMatch,
       item_name: gift.name,
@@ -701,8 +697,7 @@ export function scoreGiftsByEmbeddings(
   })
     .sort((a, b) => Number(a.alreadyBought) - Number(b.alreadyBought)
       || b.score - a.score
-      || a.gift.name.localeCompare(b.gift.name))
-    .slice(0, 20);
+      || a.gift.name.localeCompare(b.gift.name));
 }
 
 export function recommendationsAsJson(recommendations: ReturnType<typeof scoreGifts>) {
@@ -711,41 +706,6 @@ export function recommendationsAsJson(recommendations: ReturnType<typeof scoreGi
     reason_for_recommendation,
     source_input_matched,
   })), null, 2);
-}
-
-export function noteSearchRecommendations(
-  notes: string,
-  matchedTermsByGift: string[][],
-  recipient?: Partial<Pick<Person, 'age' | 'gender'>>,
-) {
-  return noteIdeasNeedingMoreMatches(notes, matchedTermsByGift).flatMap(({ idea, missingMatches }, ideaIndex) =>
-    noteSearchQueries(idea).slice(0, missingMatches).map((query, queryIndex) => {
-      const gift: Gift = {
-        id: `note-search-${ideaIndex}-${queryIndex}`,
-        name: query,
-        category: 'Notes',
-        price: 0,
-        retailer: 'Skroutz',
-        url: `https://www.skroutz.gr/search?keyphrase=${encodeURIComponent(query)}`,
-        tags: [],
-        image: null,
-        broadAppeal: 1,
-        noteSearch: true,
-      };
-      return {
-        gift,
-        matchedNoteTerms: [idea],
-        matchedTags: [],
-        score: 1,
-        overBudget: false,
-        alreadyBought: false,
-        noteMatch: true,
-        item_name: gift.name,
-        reason_for_recommendation: `Directly tied to the person's notes: ${idea}.`,
-        source_input_matched: `notes: ${idea}`,
-      };
-    }).filter((result) => !recipient || giftFitsRecipient(result.gift, recipient)),
-  );
 }
 
 export function localDate(date: Date) {

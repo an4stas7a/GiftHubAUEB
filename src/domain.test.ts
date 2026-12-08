@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, HOBBIES, hobbyFilterMappings, LIFESTYLE, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, noteIdeasNeedingMoreMatches, noteSearchQueries, noteSearchRecommendations, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, removeUnavailableLifestyleTags, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, STYLE, TAG_GROUPS, tagsFromNotes, toggleProfileFavorite, type Gift, type Person } from './domain';
-import { hobbyMappedTags, profileTagsWithHobbyMappings } from './hobbyFilters';
+import { cosineSimilarity, daysUntilBirthday, giftEmbeddingText, giftFitsRecipient, HOBBIES, hobbyFilterMappings, LIFESTYLE, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, parseSemanticRecommendationKey, personEmbeddingText, recommendationsAsJson, removeUnavailableLifestyleTags, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, STYLE, TAG_GROUPS, tagsFromNotes, toggleProfileFavorite, type Gift, type Person } from './domain';
+import { hasHobbyOrLifestyleInterest, hasInterestOrNoteMatch, hobbyMappedTags, profileTagsWithHobbyMappings } from './hobbyFilters';
 import { categoryName, copy, formatCurrency, giftName, tagName, t } from './i18n';
 import { CATALOG, giftPreviewFor } from './catalog';
 import { searchCatalog, skroutzSearchUrl } from './liveSearch';
@@ -57,17 +57,37 @@ test('note matches and selected interests both personalize recommendations', () 
   assert.equal(recommendations[0].noteMatch, true);
 });
 
-test('rank by shared tags, demote over-budget gifts, and zero previously bought gifts', () => {
+test('respect the price ceiling, rank by shared tags, and zero previously bought gifts', () => {
   const person: Person = { id: 'p1', name: 'Sam', photo: null, relationship: 'friend', age: 30, birthday: '2000-01-01', budget: 50, notes: 'coffee cozy', tags: ['books', 'reading'] };
   const makeGift = (id: string, price: number, tags: string[], broadAppeal: number): Gift => ({
     id, name: `${id} coffee cozy gift`, category: 'Home', price, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=test', tags, image: null, broadAppeal,
   });
-  const gifts = [makeGift('match', 40, ['coffee', 'cozy'], 0.1), makeGift('over', 60, ['coffee', 'cozy'], 0.99), makeGift('bought', 20, ['coffee', 'cozy'], 0.99)];
+  const gifts = [makeGift('match', 40, ['coffee', 'cozy'], 0.1), makeGift('over', 60, ['coffee', 'cozy'], 0.99), makeGift('just-over', 51, ['coffee', 'cozy'], 0.99), makeGift('bought', 20, ['coffee', 'cozy'], 0.99)];
   const results = scoreGifts(person, gifts, [{ personId: 'p1', giftId: 'bought', boughtAt: '2026-01-01', pricePaid: 20, liked: null }]);
   assert.equal(results[0].gift.id, 'match');
   assert.ok(results[0].matchedNoteTerms.includes('coffee'));
-  assert.equal(results.find((result) => result.gift.id === 'over')?.score, 0.55);
+  assert.ok(!results.some((result) => result.gift.id === 'over' || result.gift.id === 'just-over'));
+  assert.ok(results.every((result) => result.gift.price <= person.budget));
   assert.equal(results.find((result) => result.gift.id === 'bought')?.score, 0);
+});
+
+test('keep all matching standard and semantic gifts available for subcategory expansion', () => {
+  const person: Person = { id: 'many-gifts', name: 'Sam', photo: null, relationship: 'friend', age: 30, birthday: '2000-01-01', budget: 170, notes: '', tags: ['gaming'] };
+  const gifts: Gift[] = Array.from({ length: 25 }, (_, index) => ({
+    id: `controller-${index}`,
+    name: `Controller ${index}`,
+    category: 'Gaming Controllers / Gamepads',
+    price: 30,
+    retailer: 'Skroutz',
+    url: 'https://www.skroutz.gr/search?keyphrase=controller',
+    tags: ['gaming'],
+    image: null,
+    broadAppeal: 0.8,
+  }));
+  assert.equal(scoreGifts(person, gifts, []).length, gifts.length);
+
+  const giftEmbeddings = new Map(gifts.map((gift) => [gift.id, [1, 0]] as const));
+  assert.equal(scoreGiftsByEmbeddings(person, gifts, [], [1, 0], giftEmbeddings).length, gifts.length);
 });
 
 test('removed hobbies are absent from hobby filter options', () => {
@@ -75,6 +95,19 @@ test('removed hobbies are absent from hobby filter options', () => {
   assert.ok(!hobbyOptions.includes('surfing'));
   assert.ok(!hobbyOptions.includes('tennis'));
   assert.ok(!hobbyOptions.includes('writing'));
+});
+
+test('recommendations require a selected hobby or lifestyle, not style alone', () => {
+  assert.equal(hasHobbyOrLifestyleInterest(['gaming']), true);
+  assert.equal(hasHobbyOrLifestyleInterest(['coffee']), true);
+  assert.equal(hasHobbyOrLifestyleInterest(['cozy']), false);
+  assert.equal(hasHobbyOrLifestyleInterest([]), false);
+});
+
+test('a product matched only by style tags is not an interest-based recommendation', () => {
+  assert.equal(hasInterestOrNoteMatch(['classic', 'modern'], false), false);
+  assert.equal(hasInterestOrNoteMatch(['classic', 'gaming'], false), true);
+  assert.equal(hasInterestOrNoteMatch([], true), true);
 });
 
 test('removed lifestyle options are absent from filters and cleaned from saved interests', () => {
@@ -149,7 +182,7 @@ test('embeddings rank semantically related catalog gifts without exact tag or no
   assert.equal(parsedInput.gifts[0]?.id, related.id);
 });
 
-test('semantic ranking still demotes over-budget and previously bought gifts', () => {
+test('semantic ranking excludes over-budget gifts and zeroes previously bought gifts', () => {
   const person: Person = { id: 'budget-test', name: 'Taylor', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 50, notes: 'They like quiet evenings', tags: [] };
   const makeGift = (id: string, price: number): Gift => ({
     id, name: id, category: 'Home', price, retailer: 'Skroutz',
@@ -173,7 +206,8 @@ test('semantic ranking still demotes over-budget and previously bought gifts', (
   assert.equal(results[0].gift.id, affordable.id);
   assert.equal(results.at(-1)?.gift.id, bought.id);
   assert.equal(results.at(-1)?.score, 0);
-  assert.equal(results.find((result) => result.gift.id === overBudget.id)?.overBudget, true);
+  assert.ok(!results.some((result) => result.gift.id === overBudget.id));
+  assert.ok(results.every((result) => result.gift.price <= person.budget));
 });
 
 test('gift eligibility infers gender and age ranges and honors explicit metadata', () => {
@@ -198,8 +232,6 @@ test('gift eligibility infers gender and age ranges and honors explicit metadata
   for (const name of ['Libre', 'Good Girl', 'La Vie Est Belle', 'Airwrap', 'Γυναικείο άρωμα', 'Κοσμημάτων']) {
     assert.equal(giftFitsRecipient(gift(name), male), false);
   }
-  assert.deepEqual(noteSearchRecommendations('Sauvage', [], female), []);
-
   assert.equal(giftFitsRecipient(gift('Teen toy'), female), false);
   assert.equal(giftFitsRecipient(gift('Senior walking aid'), male), false);
   assert.equal(giftFitsRecipient(gift('Age-specific gift', { minAge: 40, maxAge: 60 }), male), false);
@@ -325,24 +357,30 @@ test('one sentence separates Drake music from Disney blind-box figures', () => {
   const notes = "they like Drake's music and they love to open blind boxes with disney figures";
   assert.deepEqual(noteIdeasFromNotes(notes), ["Drake's music", 'blind boxes with Disney figures']);
   assert.deepEqual(musicArtistsFromNotes(notes), ['Drake']);
-  assert.deepEqual(noteSearchQueries('blind boxes with Disney figures'), [
-    'blind boxes with Disney figures',
-  ]);
-  assert.deepEqual(noteSearchQueries("Drake's music"), [
-    "Drake's music",
-  ]);
 });
 
-test('a later note idea is searched separately after an artist already matches twice', () => {
-  const notes = "they like Drake's music and they love to open blind boxes with disney figures";
-  const searches = noteSearchRecommendations(notes, [['Drake'], ['Drake']]);
-  assert.deepEqual(searches.map(({ gift }) => gift.name), [
-    'blind boxes with Disney figures',
-  ]);
-  assert.deepEqual(searches.map(({ gift }) => new URL(gift.url).searchParams.get('keyphrase')), [
-    'blind boxes with Disney figures',
-  ]);
-  assert.ok(searches.every(({ source_input_matched }) => source_input_matched.includes('blind boxes with Disney figures')));
+test('extracted note keywords match real catalog product titles and preserve their categories', () => {
+  const notes = 'She loves Harry Potter';
+  const person: Person = { id: 'harry-potter-fan', name: 'Alex', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 2000, notes, tags: [] };
+  const expectedCatalogGifts = CATALOG.filter((gift) =>
+    (gift.title ?? gift.name).toLocaleLowerCase().includes('harry potter')
+      && gift.price <= person.budget,
+  );
+  const noteMatches = scoreGifts(person, CATALOG, []).filter((result) => result.noteMatch);
+
+  assert.deepEqual(noteIdeasFromNotes(notes), ['Harry Potter']);
+  assert.ok(expectedCatalogGifts.length > 0);
+  assert.deepEqual(
+    noteMatches.map(({ gift }) => gift.id).sort(),
+    expectedCatalogGifts.map(({ id }) => id).sort(),
+  );
+  assert.ok(noteMatches.every(({ gift, matchedNoteTerms }) =>
+    gift.category !== 'Notes' && matchedNoteTerms.includes('Harry Potter'),
+  ));
+  assert.deepEqual(
+    Object.keys(JSON.parse(recommendationsAsJson(noteMatches))[0] ?? {}),
+    ['item_name', 'reason_for_recommendation', 'source_input_matched'],
+  );
 });
 
 test('natural preference wording extracts products instead of sentence text', () => {
@@ -360,27 +398,6 @@ test('natural preference wording extracts products instead of sentence text', ()
 test('artist lists and generic product wording reduce to separate keywords', () => {
   const notes = 'she likes Ariana Grande and Olivia Rodrigo, also she likes Pokemon TCG products and collectibles in general';
   assert.deepEqual(noteIdeasFromNotes(notes), ['Ariana Grande', 'Olivia Rodrigo', 'Pokemon TCG']);
-  const searches = noteSearchRecommendations(notes, [
-    ['Ariana Grande'], ['Ariana Grande'], ['Olivia Rodrigo'], ['Olivia Rodrigo'],
-  ]);
-  assert.deepEqual(searches.map(({ gift }) => gift.name), ['Pokemon TCG']);
-  assert.ok(searches.every(({ gift }) => !/she|likes|also|products|collectibles|general/i.test(gift.name)));
-});
-
-test('specific note entities get two direct matches and recommendation JSON uses the requested keys', () => {
-  const notes = 'Pokemon TCG cards';
-  const person: Person = { id: 'tcg-fan', name: 'Alex', photo: null, relationship: 'friend', age: 24, birthday: '2000-01-01', budget: 100, notes, tags: ['technology'] };
-  const recommendations = scoreGifts(person, CATALOG, []);
-  const missing = noteIdeasNeedingMoreMatches(notes, recommendations.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
-  assert.deepEqual(missing, [{ idea: 'Pokemon TCG cards', missingMatches: 2 }]);
-  assert.deepEqual(noteSearchQueries(missing[0].idea), ['Pokemon TCG cards']);
-  const searchRecommendations = noteSearchRecommendations(notes, recommendations.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms));
-  assert.equal(searchRecommendations.length, 1);
-  assert.ok(searchRecommendations.every((result) => result.noteMatch && result.gift.noteSearch));
-
-  const payload = JSON.parse(recommendationsAsJson(searchRecommendations));
-  assert.deepEqual(Object.keys(payload[0]), ['item_name', 'reason_for_recommendation', 'source_input_matched']);
-  assert.match(payload[0].source_input_matched, /^notes:/);
 });
 
 test('note ideas remove common English and Greek sentence lead-ins', () => {

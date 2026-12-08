@@ -16,16 +16,16 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
-  daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, noteIdeasFromNotes, TAG_GROUPS,
-  HOBBIES, LIFESTYLE, STYLE, noteSearchRecommendations, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person, type Purchase,
+  daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, TAG_GROUPS,
+  HOBBIES, LIFESTYLE, STYLE, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person, type Purchase,
 } from './src/domain';
-import { hobbyMappedTags, profileTagsWithHobbyMappings } from './src/hobbyFilters';
+import { hasHobbyOrLifestyleInterest, hasInterestOrNoteMatch, hobbyMappedTags, profileTagsWithHobbyMappings } from './src/hobbyFilters';
 import { loadAppData, saveAppData } from './src/storage';
 import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
 import { searchCatalog, skroutzSearchUrl } from './src/liveSearch';
 import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
-type Screen = 'people' | 'editor' | 'recommendations';
+type Screen = 'people' | 'editor' | 'recommendations' | 'favorites';
 type GiftSortMode = 'recommended' | 'price-low-to-high' | 'price-high-to-low';
 type PersonDraft = Omit<Person, 'id'>;
 type Palette = ReturnType<typeof paletteFor>;
@@ -44,6 +44,8 @@ function Text(props: TextProps) {
 
 const DEFAULT_BUDGET = 60;
 const MAX_BUDGET = 2000;
+const INITIAL_SUBCATEGORY_GIFT_COUNT = 4;
+const MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS = 20;
 const LEGACY_INTEREST_TAGS: Record<string, string[]> = {
   'board games': ['board-games'],
   reading: ['books'],
@@ -60,13 +62,8 @@ function makeStyles(c: Palette) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background }, screen: { flex: 1, backgroundColor: 'transparent' },
     page: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 40, width: '100%', maxWidth: 1180, alignSelf: 'center' },
-    recommendationColumns: { flexDirection: 'row', alignItems: 'stretch', gap: 24, marginTop: 20 },
-    recommendationMain: { flex: 1, minWidth: 0 },
     giftGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
     giftGridItem: { width: '48%' },
-    favoritesSidebar: { width: 300, flexShrink: 0, alignSelf: 'stretch', minHeight: 500 },
-    favoritesCard: { padding: 18, borderRadius: 24, backgroundColor: c.cardColors[0], borderWidth: 1, borderColor: c.line, shadowColor: '#4B3240', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-    favoritesTitle: { color: c.text, fontSize: 19, lineHeight: 25, fontWeight: '700', marginBottom: 8 },
     header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 25, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line, paddingBottom: 12 },
     homeHero: { backgroundColor: c.hero, borderRadius: 24, padding: 20, marginBottom: 20, borderWidth: 1, borderColor: c.line },
     heroBrand: { flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
@@ -122,10 +119,6 @@ function makeStyles(c: Palette) {
     personSummary: { padding: 18, borderWidth: 1, borderColor: c.line, borderRadius: 22, backgroundColor: c.accentSoft },
     noteBox: { borderLeftWidth: 3, borderLeftColor: c.accent, borderRadius: 12, backgroundColor: c.surface, paddingHorizontal: 13, paddingVertical: 10, marginTop: 15 },
     noteText: { color: c.text, fontSize: 15, lineHeight: 22 },
-    noteIdea: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
-    noteIdeaNumber: { width: 28, height: 28, flexShrink: 0, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft },
-    noteIdeaNumberText: { color: c.accent, fontSize: 13, lineHeight: 18, fontWeight: '800', textAlign: 'center' },
-    noteIdeaText: { flex: 1, color: c.text, fontSize: 15, lineHeight: 20 },
     tagGroup: { marginBottom: 16 }, tagGroupTitle: { color: c.text, fontSize: 14, fontWeight: '600', marginBottom: 9 },
     tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     tag: { minHeight: 37, borderRadius: 19, paddingHorizontal: 13, justifyContent: 'center', borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
@@ -149,7 +142,6 @@ function makeStyles(c: Palette) {
     giftActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 13 },
     inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.line, borderRadius: 13, backgroundColor: c.surface, paddingHorizontal: 11 },
     linkAction: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5 }, linkText: { color: c.accent, fontSize: 13, fontWeight: '600' },
-    favoriteRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
     modalSheet: { backgroundColor: c.background, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30 },
     modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
@@ -327,6 +319,7 @@ export default function App() {
   });
   const [ceiling, setCeiling] = useState(DEFAULT_BUDGET);
   const [giftSortMode, setGiftSortMode] = useState<GiftSortMode>('recommended');
+  const [visibleRecommendationCounts, setVisibleRecommendationCounts] = useState<Record<string, number>>({});
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [purchaseGiftId, setPurchaseGiftId] = useState<string | null>(null);
@@ -357,6 +350,7 @@ export default function App() {
 
   const person = people.find((item) => item.id === selectedPersonId) ?? null;
   const favorites = person ? favoritesByProfile[person.id] ?? [] : [];
+  const hasRecommendationInterest = person ? hasHobbyOrLifestyleInterest(person.tags) : false;
   const mappedDraftTags = new Set(hobbyMappedTags(draft.tags));
   const recommendationTags = person ? profileTagsWithHobbyMappings(person.tags) : [];
   const liveSearchResults = useMemo(() => searchCatalog(liveSearchQuery, CATALOG), [liveSearchQuery]);
@@ -365,13 +359,17 @@ export default function App() {
   const embeddingPerson = person
     ? { id: person.id, budget: ceiling, notes: person.notes, tags: recommendationTags, age: person.age, gender: person.gender ?? 'unisex' }
     : null;
-  const embeddingGifts = person ? CATALOG : [];
+  const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
+  const embeddingGifts = person
+    ? CATALOG.filter((item) => !(artistsForEmbedding.length > 0 && item.id === 'artist-vinyl'))
+    : [];
   const embeddingKey = embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '';
   const handleSemanticRanked = useCallback((key: string, recommendations: ReturnType<typeof scoreGiftsByEmbeddings>) => {
     setSemanticRanked({ key, recommendations });
   }, []);
 
   function openEditor(existing?: Person) {
+    setVisibleRecommendationCounts({});
     setEditingPersonId(existing?.id ?? null); setEditorReturnScreen(screen);
     setDraft(existing ? { name: existing.name, photo: existing.photo, relationship: existing.relationship, age: existing.age, gender: existing.gender ?? 'unisex', birthday: existing.birthday, budget: existing.budget, notes: existing.notes, tags: [...existing.tags] } : blankDraft());
     setScreen('editor');
@@ -449,7 +447,23 @@ export default function App() {
   function openRecommendations(item: Person) {
     setSelectedPersonId(item.id);
     setCeiling(item.budget);
+    setVisibleRecommendationCounts({});
     setTimeout(() => setScreen('recommendations'), 180);
+  }
+  function showMoreRecommendationGifts(category: string, totalCount: number) {
+    setVisibleRecommendationCounts((current) => ({
+      ...current,
+      [category]: Math.min((current[category] ?? INITIAL_SUBCATEGORY_GIFT_COUNT) + INITIAL_SUBCATEGORY_GIFT_COUNT, totalCount),
+    }));
+  }
+  function showFewerRecommendationGifts(category: string) {
+    setVisibleRecommendationCounts((current) => {
+      const nextCount = (current[category] ?? INITIAL_SUBCATEGORY_GIFT_COUNT) - INITIAL_SUBCATEGORY_GIFT_COUNT;
+      const updated = { ...current };
+      if (nextCount <= INITIAL_SUBCATEGORY_GIFT_COUNT) delete updated[category];
+      else updated[category] = nextCount;
+      return updated;
+    });
   }
   function updateDraft<Key extends keyof PersonDraft>(key: Key, value: PersonDraft[Key]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -599,50 +613,50 @@ export default function App() {
   const recommendationScreen = person ? (() => {
     const artists = musicArtistsFromNotes(person.notes);
     const giftsForPerson = embeddingGifts;
-    const ranked = semanticRanked?.key === embeddingKey
-      ? semanticRanked.recommendations
-      : scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, giftsForPerson, purchases);
-    const noteSearchResults = noteSearchRecommendations(person.notes, ranked.filter((result) => result.noteMatch).map((result) => result.matchedNoteTerms), person);
-    const recommendations = semanticRanked?.key === embeddingKey
-      ? [...ranked, ...noteSearchResults]
-      : [...ranked.filter((result) => result.noteMatch), ...noteSearchResults, ...ranked.filter((result) => !result.noteMatch)];
+    const semanticRecommendations = hasRecommendationInterest && semanticRanked?.key === embeddingKey ? semanticRanked.recommendations : null;
+    const matchedSemanticRecommendations = semanticRecommendations?.filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
+    const eligibleSemanticRecommendations = semanticRecommendations?.filter((result) =>
+      result.matchedTags.length === 0 || hasInterestOrNoteMatch(result.matchedTags, result.noteMatch),
+    );
+    const ranked = !hasRecommendationInterest
+      ? []
+      : matchedSemanticRecommendations?.length
+        ? matchedSemanticRecommendations
+        : eligibleSemanticRecommendations?.slice(0, MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS)
+          ?? scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, giftsForPerson, purchases)
+            .filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
+    const recommendations = semanticRecommendations
+      ? ranked
+      : [...ranked.filter((result) => result.noteMatch), ...ranked.filter((result) => !result.noteMatch)];
     const sortedRecommendations = giftSortMode === 'recommended'
       ? recommendations
       : [...recommendations].sort((a, b) => {
         const priceDifference = a.gift.price - b.gift.price;
         return giftSortMode === 'price-low-to-high' ? priceDifference : -priceDifference;
       });
+    const recommendationGroups = new Map<string, typeof sortedRecommendations>();
+    for (const result of sortedRecommendations) {
+      const category = result.gift.category;
+      const categoryRecommendations = recommendationGroups.get(category) ?? [];
+      categoryRecommendations.push(result);
+      recommendationGroups.set(category, categoryRecommendations);
+    }
     const sortOptions = [
       { value: 'recommended', label: 'sortRecommended' },
       { value: 'price-low-to-high', label: 'sortPriceLowToHigh' },
       { value: 'price-high-to-low', label: 'sortPriceHighToLow' },
     ] as const;
     const feedbackPurchases = purchases.filter((purchase) => purchase.personId === person.id);
-    const noteIdeas = noteIdeasFromNotes(person.notes);
     const recommendationHeader = <>
       {header(t(language, 'recommendations'), () => setScreen('people'), { icon: Pencil, label: t(language, 'editPerson'), onPress: () => openEditor(person) })}
       <View style={styles.personSummary}><Text style={styles.title}>{t(language, 'personGifts', { name: person.name })}</Text><Text style={styles.subtitle}><NativeText>{person.relationship}</NativeText> | {t(language, 'age')} {person.age} | {birthday ? dateLabel(birthday, { month: 'long', day: 'numeric', year: 'numeric' }) : person.birthday} | {daysLeft === 0 ? t(language, 'birthdayToday') : t(language, 'birthdayAway', { days: daysLeft })}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t(language, 'favorites')} (${favorites.length})`} onPress={() => setScreen('favorites')} style={[styles.secondaryButton, { alignSelf: 'flex-start', marginTop: 14 }]}>
+          <Heart size={17} color={colors.accent} />
+          <Text style={[styles.secondaryText, { marginLeft: 8 }]}>{t(language, 'favorites')} ({favorites.length})</Text>
+        </Pressable>
         {person.notes.trim() ? <View style={styles.noteBox}><Text style={[styles.small, { color: colors.accent, marginBottom: 3 }]}>{t(language, 'youNoted')}</Text><NativeText style={styles.noteText}>{person.notes}</NativeText></View> : null}</View>
     </>;
-    const favoritesPanel = (sidebar = false) => (
-      <View style={[styles.favoritesCard, sidebar && styles.favoritesSidebar]}>
-        <Text style={styles.favoritesTitle}>{t(language, 'favorites')}</Text>
-        {favorites.length === 0 ? <Text style={styles.muted}>{t(language, 'noFavorites')}</Text> : favorites.map((gift) => <View key={gift.id} style={styles.favoriteRow}>
-          <View style={styles.giftMain}><Text style={styles.giftName}>{giftName(gift.id, gift.name, language)}</Text><Text style={styles.giftMeta}>{formatMoney(gift.price, language)}</Text></View>
-          <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(gift.id, gift.name, language), retailer: gift.retailer })} onPress={() => openRetailer(gift)} style={styles.linkAction}><ArrowUpRight size={16} color={colors.accent} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'removeFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: true }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}><Heart size={18} color={colors.accent} fill={colors.accent} /></Pressable>
-        </View>)}
-      </View>
-    );
     const recommendationContent = <>
-      {noteIdeas.length > 0 ? <View>
-        <Text style={styles.sectionTitle}>{t(language, 'noteIdeasTitle')}</Text>
-        <Text style={[styles.small, { marginBottom: 10 }]}>{t(language, 'noteIdeasDescription')}</Text>
-        {noteIdeas.map((idea, index) => <View key={idea} style={styles.noteIdea}>
-          <View style={styles.noteIdeaNumber}><Text style={styles.noteIdeaNumberText}>{index + 1}</Text></View>
-          <Text style={styles.noteIdeaText}>{idea}</Text>
-        </View>)}
-      </View> : null}
       <View>
         <Text style={styles.sectionTitle}>{t(language, 'liveSearchTitle')}</Text>
         <TextInput
@@ -685,7 +699,7 @@ export default function App() {
             </View>
           : null}
       </View>
-      {embeddingPerson && (person.notes.trim() || person.tags.length > 0) ? <SemanticGiftRanker
+      {hasRecommendationInterest && embeddingPerson && (person.notes.trim() || person.tags.length > 0) ? <SemanticGiftRanker
         inputKey={embeddingKey}
         language={language}
         colors={{ text: colors.text, muted: colors.muted, warning: colors.warning }}
@@ -703,32 +717,61 @@ export default function App() {
           </Pressable>;
         })}</View>
       </View>
-      <View style={windowWidth >= 900 ? styles.giftGrid : undefined}>{sortedRecommendations.map((result, index) => {
+      {[...recommendationGroups].map(([category, results]) => {
+        const visibleCount = visibleRecommendationCounts[category] ?? INITIAL_SUBCATEGORY_GIFT_COUNT;
+        const canShowMore = visibleCount < results.length;
+        const canShowLess = visibleCount > INITIAL_SUBCATEGORY_GIFT_COUNT;
+        const visibleResults = results.slice(0, visibleCount);
+        return <View key={category}>
+          <Text style={styles.sectionTitle}>{categoryName(category, language)}</Text>
+          <View style={windowWidth >= 900 ? styles.giftGrid : undefined}>{visibleResults.map((result, index) => {
         const semanticSimilarity = 'semanticSimilarity' in result && typeof result.semanticSimilarity === 'number'
           ? result.semanticSimilarity
           : undefined;
         return <View key={result.gift.id} style={[styles.giftRow, windowWidth >= 900 && styles.giftGridItem, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
           <View style={styles.giftTop}><View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}><GiftPreview gift={result.gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} /></View><View style={styles.giftMain}>
-            {giftSortMode === 'recommended' && index === 0 ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{result.gift.noteSearch ? t(language, 'noteSearch') : categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
+            {giftSortMode === 'recommended' && result.gift.id === sortedRecommendations[0]?.gift.id ? <Text style={[styles.bestMatch, { alignSelf: 'flex-start', backgroundColor: colors.accentSoft, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }]}>{t(language, 'bestMatch')}</Text> : null}<Text style={styles.giftName}>{giftName(result.gift.id, result.gift.name, language)}</Text><Text style={styles.giftMeta}>{categoryName(result.gift.category, language)}</Text><Text style={styles.small}>{semanticSimilarity !== undefined
               ? t(language, 'recommendationReasonSemantic', { score: semanticSimilarity.toFixed(2) })
               : result.noteMatch
                 ? t(language, 'recommendationReasonNotes', { terms: result.matchedNoteTerms.join(', ') })
                 : 'genderDefault' in result && result.genderDefault
                   ? t(language, 'recommendationReasonGenderDefault')
-                : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text>{!result.gift.noteSearch ? <><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text></> : null}
+                : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text>
           </View></View>
           <View style={styles.giftTags}>{result.matchedNoteTerms.map((term) => <Text key={`note-${term}`} style={[styles.matchTag, { color: colors.onAccent, backgroundColor: colors.accent }]}>{term}</Text>)}{result.matchedTags.map((tag) => <Text key={`tag-${tag}`} style={styles.matchTag}>{tagName(tag, language)}</Text>)}
-            {result.overBudget ? <Text style={[styles.matchTag, { color: colors.warning, backgroundColor: 'transparent' }]}>{t(language, 'aboveBudget')}</Text> : null}{result.alreadyBought ? <Text style={styles.small}>{t(language, 'boughtBefore')}</Text> : null}</View>
+            {result.alreadyBought ? <Text style={styles.small}>{t(language, 'boughtBefore')}</Text> : null}</View>
           <View style={styles.giftActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(result.gift.id, result.gift.name, language), retailer: result.gift.retailer })} onPress={() => openRetailer(result.gift)} style={styles.linkAction}><Text style={styles.linkText}>{t(language, 'viewAt', { retailer: result.gift.retailer })}</Text><ArrowUpRight size={14} color={colors.accent} /></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, favorites.some((item) => item.id === result.gift.id) ? 'removeFavorite' : 'addFavorite', { gift: giftName(result.gift.id, result.gift.name, language) })} accessibilityState={{ selected: favorites.some((item) => item.id === result.gift.id) }} onPress={() => toggleFavorite(result.gift)} style={styles.inlineAction}>
               <Heart size={18} color={favorites.some((item) => item.id === result.gift.id) ? colors.accent : colors.text} fill={favorites.some((item) => item.id === result.gift.id) ? colors.accent : 'transparent'} />
             </Pressable>
-            {!result.gift.noteSearch ? <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(result.gift.id, result.gift.name, language) })} onPress={() => { setPurchaseGiftId(result.gift.id); setPaidPrice(String(result.gift.price)); }} style={styles.inlineAction}><ShoppingBag size={15} color={colors.text} /></Pressable> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(result.gift.id, result.gift.name, language) })} onPress={() => { setPurchaseGiftId(result.gift.id); setPaidPrice(String(result.gift.price)); }} style={styles.inlineAction}><ShoppingBag size={15} color={colors.text} /></Pressable>
           </View>
         </View>;
-      })}</View>
-      {recommendations.length === 0 ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'noGifts')}</Text> : null}
+          })}</View>
+          {canShowMore || canShowLess ? <View style={[styles.row, { gap: 10, marginTop: 14 }]}>
+            {canShowMore ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(language, 'seeMore')}
+              onPress={() => showMoreRecommendationGifts(category, results.length)}
+              style={[styles.secondaryButton, { alignSelf: 'flex-start' }]}
+            >
+              <Text style={styles.secondaryText}>{t(language, 'seeMore')}</Text>
+            </Pressable> : null}
+            {canShowLess ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(language, 'seeLess')}
+              onPress={() => showFewerRecommendationGifts(category)}
+              style={[styles.secondaryButton, { alignSelf: 'flex-start' }]}
+            >
+              <Text style={styles.secondaryText}>{t(language, 'seeLess')}</Text>
+            </Pressable> : null}
+          </View> : null}
+        </View>;
+      })}
+      {!hasRecommendationInterest
+        ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'selectInterestForRecommendations')}</Text>
+        : recommendations.length === 0 ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'noGifts')}</Text> : null}
       {feedbackPurchases.length > 0 ? <View><Text style={styles.sectionTitle}>{t(language, 'pastGifts')}</Text>{feedbackPurchases.map((purchase, index) => {
         const boughtGift = CATALOG.find((item) => item.id === purchase.giftId)
           ?? musicAlbumGifts(artists, language).find((item) => item.id === purchase.giftId);
@@ -744,24 +787,47 @@ export default function App() {
     </>;
     return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
       {recommendationHeader}
-      {windowWidth >= 900
-        ? <View style={styles.recommendationColumns}>
-            <View style={styles.recommendationMain}>{recommendationContent}</View>
-            {favoritesPanel(true)}
-          </View>
-        : <>
-            {recommendationContent}
-            {favoritesPanel()}
-          </>}
+      {recommendationContent}
     </ScrollView></View>;
   })() : peopleScreen;
+
+  const favoritesScreen = person ? <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
+    {header(t(language, 'favorites'), () => setScreen('recommendations'))}
+    {favorites.length === 0
+      ? <View style={styles.emptyState}><View style={styles.emptyIcon}><Heart size={32} color={colors.accent} /></View><Text style={styles.emptyCopy}>{t(language, 'noFavorites')}</Text></View>
+      : favorites.map((gift, index) => <View key={gift.id} style={[styles.giftRow, { borderLeftWidth: 4, borderLeftColor: colors.accents[index % colors.accents.length] }]}>
+          <View style={styles.giftTop}>
+            <View style={[styles.productTile, { backgroundColor: colors.giftColors[index % colors.giftColors.length] }]}>
+              <GiftPreview gift={gift} language={language} iconColor={colors.accents[index % colors.accents.length]} onOpenSource={openImageSource} styles={styles} />
+            </View>
+            <View style={styles.giftMain}>
+              <Text style={styles.giftName}>{giftName(gift.id, gift.name, language)}</Text>
+              <Text style={styles.giftMeta}>{categoryName(gift.category, language)}</Text>
+              <Text style={styles.price}>{formatMoney(gift.price, language)}</Text>
+              <Text style={styles.small}>{t(language, 'samplePrice')}</Text>
+            </View>
+          </View>
+          <View style={styles.giftTags}>{gift.tags.map((tag) => <Text key={tag} style={styles.matchTag}>{tagName(tag, language)}</Text>)}</View>
+          <View style={styles.giftActions}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(gift.id, gift.name, language), retailer: gift.retailer })} onPress={() => openRetailer(gift)} style={styles.linkAction}>
+              <Text style={styles.linkText}>{t(language, 'viewAt', { retailer: gift.retailer })}</Text><ArrowUpRight size={14} color={colors.accent} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'removeFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: true }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}>
+              <Heart size={18} color={colors.accent} fill={colors.accent} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(gift.id, gift.name, language) })} onPress={() => { setPurchaseGiftId(gift.id); setPaidPrice(String(gift.price)); }} style={styles.inlineAction}>
+              <ShoppingBag size={15} color={colors.text} />
+            </Pressable>
+          </View>
+        </View>)}
+  </ScrollView></View> : peopleScreen;
 
   const purchaseGift = [...CATALOG, ...musicAlbumGifts(person ? musicArtistsFromNotes(person.notes) : [], language)]
     .find((item) => item.id === purchaseGiftId);
   return <SafeAreaProvider><LanguageContext.Provider value={language}><SafeAreaView style={styles.safe}>
     <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
     <BirthdayWallpaper width={windowWidth} height={windowHeight} />
-    {screen === 'people' ? peopleScreen : screen === 'editor' ? editorScreen : recommendationScreen}
+    {screen === 'people' ? peopleScreen : screen === 'editor' ? editorScreen : screen === 'favorites' ? favoritesScreen : recommendationScreen}
     <Modal visible={birthdayCalendarOpen} transparent animationType="fade" onRequestClose={() => setBirthdayCalendarOpen(false)}>
       <View style={styles.calendarBackdrop}>
         <View style={styles.calendarCard}>

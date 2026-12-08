@@ -1,9 +1,19 @@
-import { hobbyFilterMappings, LIFESTYLE, STYLE } from './domain';
+import { HOBBIES, hobbyFilterMappings, LIFESTYLE, STYLE } from './domain';
 import { tagName } from './i18n';
+
+const recommendationInterestTags = new Set<string>([...HOBBIES, ...LIFESTYLE]);
 
 const filterTagsByGreekLabel = new Map(
   [...LIFESTYLE, ...STYLE].map((tag) => [tagName(tag, 'el'), tag] as const),
 );
+
+export function hasHobbyOrLifestyleInterest(tags: readonly string[]) {
+  return tags.some((tag) => recommendationInterestTags.has(tag));
+}
+
+export function hasInterestOrNoteMatch(matchedTags: readonly string[], noteMatch: boolean) {
+  return noteMatch || hasHobbyOrLifestyleInterest(matchedTags);
+}
 
 export function hobbyMappedTags(tags: readonly string[]) {
   const mappedTags = new Set<string>();
