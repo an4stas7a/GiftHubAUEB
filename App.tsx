@@ -43,6 +43,7 @@ function Text(props: TextProps) {
 }
 
 const DEFAULT_BUDGET = 60;
+const MAX_BUDGET = 2000;
 const LEGACY_INTEREST_TAGS: Record<string, string[]> = {
   'board games': ['board-games'],
   reading: ['books'],
@@ -364,11 +365,7 @@ export default function App() {
   const embeddingPerson = person
     ? { id: person.id, budget: ceiling, notes: person.notes, tags: recommendationTags, age: person.age, gender: person.gender ?? 'unisex' }
     : null;
-  const artistsForEmbedding = person ? musicArtistsFromNotes(person.notes) : [];
-  const embeddingGifts = person ? [
-    ...CATALOG.filter((item) => !(artistsForEmbedding.length > 0 && item.id === 'artist-vinyl')),
-    ...musicAlbumGifts(artistsForEmbedding, language),
-  ] : [];
+  const embeddingGifts = person ? CATALOG : [];
   const embeddingKey = embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '';
   const handleSemanticRanked = useCallback((key: string, recommendations: ReturnType<typeof scoreGiftsByEmbeddings>) => {
     setSemanticRanked({ key, recommendations });
@@ -539,8 +536,8 @@ export default function App() {
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'wants')}</Text><TextInput accessibilityLabel={t(language, 'wants')} value={draft.notes} onChangeText={(value) => updateDraft('notes', value)} style={[styles.field, styles.multiline]} multiline /></View>
       <View style={styles.fieldGroup}>
         <View style={styles.sliderHeader}><Text style={styles.fieldLabel}>{t(language, 'budget')}</Text><Text style={styles.sliderValue}>{formatMoney(draft.budget, language)}</Text></View>
-        <Slider accessibilityLabel={t(language, 'budget')} minimumValue={10} maximumValue={300} step={5} value={draft.budget} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={(value) => updateDraft('budget', value)} style={styles.slider} />
-        <View style={styles.row}><Text style={styles.small}>{formatMoney(10, language)}</Text><Text style={[styles.small, { marginLeft: 'auto' }]}>{formatMoney(300, language)}</Text></View>
+        <Slider accessibilityLabel={t(language, 'budget')} minimumValue={10} maximumValue={MAX_BUDGET} step={5} value={draft.budget} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={(value) => updateDraft('budget', value)} style={styles.slider} />
+        <View style={styles.row}><Text style={styles.small}>{formatMoney(10, language)}</Text><Text style={[styles.small, { marginLeft: 'auto' }]}>{formatMoney(MAX_BUDGET, language)}</Text></View>
       </View>
       <Pressable onPress={savePerson} accessibilityRole="button" style={styles.primaryButton}><Text style={styles.primaryText}>{editingPersonId ? t(language, 'saveChanges') : t(language, 'addPerson')}</Text></Pressable>
       {editingPersonId ? <Pressable onPress={deletePerson} accessibilityRole="button" style={[styles.dangerButton, { marginTop: 10 }]}><Trash2 size={17} color={colors.warning} /><Text style={[styles.dangerText, { marginLeft: 7 }]}>{t(language, 'deletePerson')}</Text></Pressable> : null}
@@ -695,7 +692,7 @@ export default function App() {
         onRanked={handleSemanticRanked}
       /> : null}
       <View style={{ marginTop: 20 }}><View style={styles.sliderHeader}><Text style={styles.fieldLabel}>{t(language, 'priceCeiling')}</Text><Text style={styles.sliderValue}>{formatMoney(ceiling, language)}</Text></View>
-        <Slider accessibilityLabel={t(language, 'priceCeiling')} minimumValue={10} maximumValue={300} step={5} value={ceiling} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={setCeiling} style={styles.slider} />
+        <Slider accessibilityLabel={t(language, 'priceCeiling')} minimumValue={10} maximumValue={MAX_BUDGET} step={5} value={ceiling} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.line} thumbTintColor={colors.accent} onValueChange={setCeiling} style={styles.slider} />
         <Text style={styles.small}>{t(language, 'overBudgetMoves')}</Text></View>
       <View style={{ marginTop: 16, marginBottom: 4 }}>
         <Text style={[styles.fieldLabel, { marginBottom: 8 }]}>{t(language, 'sortBy')}</Text>
