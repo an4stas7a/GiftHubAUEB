@@ -63,7 +63,7 @@ test('respect the price ceiling, rank by shared tags, and zero previously bought
     id, name: `${id} coffee cozy gift`, category: 'Home', price, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=test', tags, image: null, broadAppeal,
   });
   const gifts = [makeGift('match', 40, ['coffee', 'cozy'], 0.1), makeGift('over', 60, ['coffee', 'cozy'], 0.99), makeGift('just-over', 51, ['coffee', 'cozy'], 0.99), makeGift('bought', 20, ['coffee', 'cozy'], 0.99)];
-  const results = scoreGifts(person, gifts, [{ personId: 'p1', giftId: 'bought', boughtAt: '2026-01-01', pricePaid: 20, liked: null }]);
+  const results = scoreGifts(person, gifts, [{ personId: 'p1', giftId: 'bought', boughtAt: '2026-01-01', pricePaid: 20 }]);
   assert.equal(results[0].gift.id, 'match');
   assert.ok(results[0].matchedNoteTerms.includes('coffee'));
   assert.ok(!results.some((result) => result.gift.id === 'over' || result.gift.id === 'just-over'));
@@ -149,7 +149,7 @@ test('empty notes do not trigger broad default recommendations', () => {
     { id: 'low', name: 'Low', category: 'Home', price: 20, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=test', tags: [], image: null, broadAppeal: 0.2 },
     { id: 'high', name: 'High', category: 'Home', price: 20, retailer: 'Skroutz', url: 'https://www.skroutz.gr/search?keyphrase=test', tags: [], image: null, broadAppeal: 0.9 },
   ];
-  const results = scoreGifts(person, gifts, [{ personId: 'p2', giftId: 'high', boughtAt: '2026-01-01', pricePaid: 20, liked: null }]);
+  const results = scoreGifts(person, gifts, [{ personId: 'p2', giftId: 'high', boughtAt: '2026-01-01', pricePaid: 20 }]);
   assert.deepEqual(results, []);
 
   const genderGifts = [

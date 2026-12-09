@@ -39,7 +39,6 @@ const english = {
   recipientGender: 'Recipient gender',
   genderFemale: 'Female',
   genderMale: 'Male',
-  genderUnisex: 'Unspecified / unisex',
   birthday: 'Birthday',
   birthdayFormat: 'Tap to choose a date (DD/MM/YY)',
   previousMonth: 'Previous month',
@@ -57,7 +56,7 @@ const english = {
   profileActions: 'Actions for {{name}}',
   deleteProfileHint: 'Delete this profile only.',
   deleteQuestion: 'Delete person?',
-  deletePersonBody: '{{name}} and their purchase history will be removed from this device.',
+  deletePersonBody: '{{name}} and their saved information will be removed from this device.',
   cancel: 'Cancel',
   delete: 'Delete',
   nameNeeded: 'Name needed',
@@ -75,6 +74,8 @@ const english = {
   daysAway: '{{days}} days',
   recommendations: 'Recommendations',
   personGifts: "{{name}}'s gifts",
+  personGiftsFemale: "{{name}}'s gifts",
+  personGiftsMale: "{{name}}'s gifts",
   birthdayAway: '{{days}} days away',
   youNoted: 'You noted',
   priceCeiling: 'Price ceiling',
@@ -113,27 +114,15 @@ const english = {
   samplePrice: 'Sample price',
   broadPick: 'Broad-appeal pick',
   aboveBudget: 'Above budget',
-  boughtBefore: 'Bought before',
   openRetailer: 'Open {{gift}} at {{retailer}}',
-  recordBuying: 'Record buying {{gift}}',
   viewAt: 'Search on {{retailer}}',
-  recordPurchase: 'Record purchase',
   noGifts: 'No catalog gifts matched these notes. Try adding a specific gift or interest.',
-  pastGifts: 'Past gifts',
-  didTheyLikeIt: 'Did they like it?',
-  yes: 'Yes',
-  notSure: 'Not sure',
-  no: 'No',
   retailerError: 'Could not open retailer',
   retailerErrorBody: 'Check your internet connection and try again.',
   imageSource: 'Open image credit',
   imageSourceError: 'Could not open image credit',
   imageSourceErrorBody: 'Check your internet connection and try again.',
-  purchasePriceNeeded: 'Price needed',
-  purchasePriceNeededBody: 'Enter the amount you paid to save this purchase.',
-  pricePaid: 'Price paid',
   close: 'Close',
-  savePurchase: 'Save purchase',
 } as const;
 
 const greek: Record<keyof typeof english, string> = {
@@ -166,7 +155,6 @@ const greek: Record<keyof typeof english, string> = {
   recipientGender: 'Φύλο παραλήπτη',
   genderFemale: 'Γυναίκα',
   genderMale: 'Άνδρας',
-  genderUnisex: 'Δεν ορίζεται / unisex',
   birthday: 'Γενέθλια',
   birthdayFormat: 'Πάτησε για επιλογή ημερομηνίας (ΗΗ/ΜΜ/ΕΕ)',
   previousMonth: 'Προηγούμενος μήνας',
@@ -202,6 +190,8 @@ const greek: Record<keyof typeof english, string> = {
   daysAway: 'Σε {{days}} ημέρες',
   recommendations: 'Προτάσεις',
   personGifts: 'Δώρα για τον/την {{name}}',
+  personGiftsFemale: 'Δώρα για την {{name}}',
+  personGiftsMale: 'Δώρα για τον {{name}}',
   birthdayAway: 'Σε {{days}} ημέρες',
   youNoted: 'Σημείωσες',
   priceCeiling: 'Ανώτατη τιμή',
@@ -240,32 +230,27 @@ const greek: Record<keyof typeof english, string> = {
   samplePrice: 'Ενδεικτική τιμή',
   broadPick: 'Δημοφιλής επιλογή',
   aboveBudget: 'Πάνω από το όριο',
-  boughtBefore: 'Αγοράστηκε ξανά',
   openRetailer: 'Άνοιγμα του/της {{gift}} στο {{retailer}}',
-  recordBuying: 'Καταχώριση αγοράς: {{gift}}',
   viewAt: 'Αναζήτηση στο {{retailer}}',
-  recordPurchase: 'Καταχώριση αγοράς',
   noGifts: 'Δεν βρέθηκε δώρο που να ταιριάζει στις σημειώσεις. Πρόσθεσε ένα συγκεκριμένο δώρο ή ενδιαφέρον.',
-  pastGifts: 'Παλαιότερα δώρα',
-  didTheyLikeIt: 'Τους άρεσε;',
-  yes: 'Ναι',
-  notSure: 'Δεν ξέρω',
-  no: 'Όχι',
   retailerError: 'Δεν άνοιξε το κατάστημα',
   retailerErrorBody: 'Έλεγξε τη σύνδεσή σου στο διαδίκτυο και δοκίμασε ξανά.',
   imageSource: 'Άνοιγμα πηγής εικόνας',
   imageSourceError: 'Δεν άνοιξε η πηγή της εικόνας',
   imageSourceErrorBody: 'Έλεγξε τη σύνδεσή σου στο διαδίκτυο και δοκίμασε ξανά.',
-  purchasePriceNeeded: 'Χρειάζεται τιμή',
-  purchasePriceNeededBody: 'Συμπλήρωσε το ποσό που πλήρωσες για να αποθηκεύσεις την αγορά.',
-  pricePaid: 'Τιμή αγοράς',
   close: 'Κλείσιμο',
-  savePurchase: 'Αποθήκευση αγοράς',
 };
 
 export function t(language: Language, key: keyof typeof english, values: Record<string, string | number> = {}) {
   const dictionary = language === 'el' ? greek : english;
   return dictionary[key].replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name] ?? ''));
+}
+
+export function greekMaleAccusativeName(name: string) {
+  const trimmed = name.trim();
+  if (!trimmed.endsWith('ς')) return trimmed;
+  if (/ης$/u.test(trimmed)) return `${trimmed.slice(0, -2)}η`;
+  return trimmed.slice(0, -1);
 }
 
 const tagNames: Record<string, string> = {
@@ -342,8 +327,8 @@ export function copy(language: Language, value: string): string {
   if (match) return `${match[1]} ημέρες`;
   match = value.match(/^(.+)'s gifts$/);
   if (match) return `Δώρα για τον/την ${match[1]}`;
-  match = value.match(/^(.+) and their purchase history will be removed from this device\.$/);
-  if (match) return `Το άτομο «${match[1]}» και το ιστορικό αγορών του θα διαγραφούν από αυτή τη συσκευή.`;
+  match = value.match(/^(.+) and their saved information will be removed from this device\.$/);
+  if (match) return `Το άτομο «${match[1]}» και οι αποθηκευμένες πληροφορίες του θα διαγραφούν από αυτή τη συσκευή.`;
   return value;
 }
 

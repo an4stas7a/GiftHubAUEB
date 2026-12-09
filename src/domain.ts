@@ -37,7 +37,6 @@ export type Purchase = {
   giftId: string;
   boughtAt: string;
   pricePaid: number;
-  liked: boolean | null;
 };
 
 export type FavoritesByProfile = Record<string, Gift[]>;

@@ -4,7 +4,7 @@ import Slider from '@react-native-community/slider';
 import {
   ArrowLeft, ArrowUpRight, BookOpen, CalendarDays, ChevronsLeft, ChevronsRight, ChevronRight, EllipsisVertical, Heart, Info,
   Coffee, Dumbbell, Gift as GiftIcon, House, Laptop, Music2, PawPrint, Pencil,
-  Plane, Plus, ShoppingBag, Sun, Tent, Trash2, Users, X, type LucideIcon,
+  Plane, Plus, Sun, Tent, Trash2, Users, X, type LucideIcon,
 } from 'lucide-react-native';
 import {
   Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
@@ -17,11 +17,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { CATALOG, CATEGORIES, giftPreviewFor } from './src/catalog';
 import {
   daysUntilBirthday, formatDate, localDate, musicArtistsFromNotes, nextBirthday, TAG_GROUPS,
-  HOBBIES, LIFESTYLE, STYLE, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person, type Purchase,
+  HOBBIES, LIFESTYLE, STYLE, scoreGifts, scoreGiftsByEmbeddings, semanticRecommendationKey, toggleProfileFavorite, type FavoritesByProfile, type Gift, type GiftGender, type Person,
 } from './src/domain';
 import { hasHobbyOrLifestyleInterest, hasInterestOrNoteMatch, hobbyMappedTags, profileTagsWithHobbyMappings } from './src/hobbyFilters';
 import { loadAppData, saveAppData } from './src/storage';
-import { categoryName, copy, formatCurrency, giftName, tagName, t, type Language } from './src/i18n';
+import { categoryName, copy, formatCurrency, giftName, greekMaleAccusativeName, tagName, t, type Language } from './src/i18n';
 import { searchCatalog, skroutzSearchUrl } from './src/liveSearch';
 import { SemanticGiftRanker } from './src/SemanticGiftRanker';
 
@@ -159,9 +159,6 @@ function makeStyles(c: Palette) {
     calendarDaySelected: { backgroundColor: c.accent },
     calendarDayText: { color: c.text, fontSize: 15 },
     calendarDayTextSelected: { color: c.onAccent, fontWeight: '700' },
-    feedbackRow: { flexDirection: 'row', gap: 8, marginTop: 7 },
-    feedbackChoice: { flex: 1, minHeight: 42, borderRadius: 8, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' },
-    feedbackChoiceActive: { borderColor: c.accent, backgroundColor: c.accentSoft }, feedbackText: { color: c.muted, fontSize: 13, fontWeight: '600' },
     languageGroup: { flexDirection: 'row', alignItems: 'center', overflow: 'hidden', backgroundColor: '#211B23', borderWidth: 1, borderColor: '#423642', borderRadius: 10, paddingHorizontal: 4 },
     languageOption: { minWidth: 34, minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderBottomWidth: 2, borderBottomColor: 'transparent' },
     languageSelected: { backgroundColor: 'transparent', borderBottomColor: '#F08AAF' },
@@ -202,7 +199,7 @@ function defaultBirthday() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 function blankDraft(): PersonDraft {
-  return { name: '', photo: null, relationship: '', age: 25, gender: 'unisex', birthday: defaultBirthday(), budget: DEFAULT_BUDGET, notes: '', tags: [] };
+  return { name: '', photo: null, relationship: '', age: 25, gender: 'female', birthday: defaultBirthday(), budget: DEFAULT_BUDGET, notes: '', tags: [] };
 }
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   Kitchen: Coffee, Home: House, Outdoor: Tent, Pets: PawPrint, Sports: Dumbbell,
@@ -307,7 +304,6 @@ export default function App() {
   const [language, setLanguage] = useState<Language>('el');
   const [screen, setScreen] = useState<Screen>('people');
   const [people, setPeople] = useState<Person[]>([]);
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [favoritesByProfile, setFavoritesByProfile] = useState<FavoritesByProfile>({});
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
@@ -323,24 +319,21 @@ export default function App() {
   const [visibleRecommendationCounts, setVisibleRecommendationCounts] = useState<Record<string, number>>({});
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
-  const [purchaseGiftId, setPurchaseGiftId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-  const [paidPrice, setPaidPrice] = useState('');
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
   const [liveSearchVisibleCount, setLiveSearchVisibleCount] = useState(INITIAL_LIVE_SEARCH_RESULT_COUNT);
-  const [liked, setLiked] = useState<boolean | null>(null);
   const [semanticRanked, setSemanticRanked] = useState<{
     key: string;
     recommendations: ReturnType<typeof scoreGiftsByEmbeddings>;
   } | null>(null);
 
   useEffect(() => {
-    loadAppData().then((data) => { setPeople(data.people); setPurchases(data.purchases); setFavoritesByProfile(data.favoritesByProfile); setLanguage(data.language); })
+    loadAppData().then((data) => { setPeople(data.people); setFavoritesByProfile(data.favoritesByProfile); setLanguage(data.language); })
       .catch(() => setStorageError(true)).finally(() => setReady(true));
   }, []);
   useEffect(() => {
-    if (ready) saveAppData({ people, purchases, favoritesByProfile, language }).catch(() => setStorageError(true));
-  }, [ready, people, purchases, favoritesByProfile, language]);
+    if (ready) saveAppData({ people, favoritesByProfile, language }).catch(() => setStorageError(true));
+  }, [ready, people, favoritesByProfile, language]);
 
   const dateLabel = (date: Date, options: Intl.DateTimeFormatOptions) => localizedDate(date, options, language);
   const showAlert = (title: string, message: string, buttons?: Parameters<typeof Alert.alert>[2]) => {
@@ -369,8 +362,8 @@ export default function App() {
     ? CATALOG.filter((item) => !(artistsForEmbedding.length > 0 && item.id === 'artist-vinyl'))
     : [], [person, artistsForEmbedding.length]);
   const embeddingKey = useMemo(
-    () => embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, purchases) : '',
-    [embeddingPerson, embeddingGifts, purchases],
+    () => embeddingPerson ? semanticRecommendationKey(embeddingPerson, embeddingGifts, []) : '',
+    [embeddingPerson, embeddingGifts],
   );
   const handleSemanticRanked = useCallback((key: string, recommendations: ReturnType<typeof scoreGiftsByEmbeddings>) => {
     setSemanticRanked({ key, recommendations });
@@ -385,24 +378,24 @@ export default function App() {
     const ranked = matchedSemanticRecommendations?.length
       ? matchedSemanticRecommendations
       : eligibleSemanticRecommendations?.slice(0, MAX_SEMANTIC_FALLBACK_RECOMMENDATIONS)
-        ?? scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, embeddingGifts, purchases)
+        ?? scoreGifts({ ...person, tags: recommendationTags, budget: ceiling }, embeddingGifts, [])
           .filter((result) => hasInterestOrNoteMatch(result.matchedTags, result.noteMatch));
     return semanticRecommendations
       ? ranked
       : [...ranked.filter((result) => result.noteMatch), ...ranked.filter((result) => !result.noteMatch)];
-  }, [person, hasRecommendationInterest, semanticRanked, embeddingKey, recommendationTags, ceiling, embeddingGifts, purchases]);
+  }, [person, hasRecommendationInterest, semanticRanked, embeddingKey, recommendationTags, ceiling, embeddingGifts]);
 
   function openEditor(existing?: Person) {
     setVisibleRecommendationCounts({});
     setEditingPersonId(existing?.id ?? null); setEditorReturnScreen(screen);
-    setDraft(existing ? { name: existing.name, photo: existing.photo, relationship: existing.relationship, age: existing.age, gender: existing.gender ?? 'unisex', birthday: existing.birthday, budget: existing.budget, notes: existing.notes, tags: [...existing.tags] } : blankDraft());
+    setDraft(existing ? { name: existing.name, photo: existing.photo, relationship: existing.relationship, age: existing.age, gender: existing.gender === 'male' ? 'male' : 'female', birthday: existing.birthday, budget: existing.budget, notes: existing.notes, tags: [...existing.tags] } : blankDraft());
     setScreen('editor');
   }
   function savePerson() {
     if (!draft.name.trim()) { showAlert(t(language, 'nameNeeded'), t(language, 'nameNeededBody')); return; }
     if (!draft.relationship.trim()) { showAlert(t(language, 'relationshipNeeded'), t(language, 'relationshipNeededBody')); return; }
     if (!validBirthday(draft.birthday)) { showAlert(t(language, 'birthdayFormatError'), t(language, 'birthdayFormatErrorBody')); return; }
-    const saved: Person = { ...draft, name: draft.name.trim(), relationship: draft.relationship.trim(), age: Math.max(0, Number(draft.age) || 0), gender: draft.gender ?? 'unisex', budget: Math.round(draft.budget), id: editingPersonId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+    const saved: Person = { ...draft, name: draft.name.trim(), relationship: draft.relationship.trim(), age: Math.max(0, Number(draft.age) || 0), gender: draft.gender === 'male' ? 'male' : 'female', budget: Math.round(draft.budget), id: editingPersonId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
     setPeople((current) => editingPersonId ? current.map((item) => item.id === editingPersonId ? saved : item) : [...current, saved]);
     if (editingPersonId) setScreen(editorReturnScreen);
     else {
@@ -418,7 +411,6 @@ export default function App() {
   function confirmDeletePerson() {
     if (!deleteTargetId) return;
     setPeople((current) => current.filter((item) => item.id !== deleteTargetId));
-    setPurchases((current) => current.filter((item) => item.personId !== deleteTargetId));
     setFavoritesByProfile((current) => {
       const updated = { ...current };
       delete updated[deleteTargetId];
@@ -436,15 +428,6 @@ export default function App() {
     if (!permission.granted) { showAlert(t(language, 'photoAccessOff'), t(language, 'photoAccessBody')); return; }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
     if (!result.canceled) setDraft((current) => ({ ...current, photo: result.assets[0].uri }));
-  }
-  function savePurchase() {
-    const numericPrice = Number(paidPrice.replace(/[^\d.]/g, ''));
-    if (!person || !purchaseGiftId || !Number.isFinite(numericPrice) || numericPrice <= 0) { showAlert(t(language, 'purchasePriceNeeded'), t(language, 'purchasePriceNeededBody')); return; }
-    setPurchases((current) => [...current, { personId: person.id, giftId: purchaseGiftId, boughtAt: new Date().toISOString(), pricePaid: numericPrice, liked }]);
-    setPurchaseGiftId(null); setPaidPrice(''); setLiked(null);
-  }
-  function updateLiked(purchase: Purchase, value: boolean | null) {
-    setPurchases((current) => current.map((item) => item === purchase ? { ...item, liked: value } : item));
   }
   function toggleFavorite(gift: Gift) {
     if (!person) return;
@@ -545,9 +528,9 @@ export default function App() {
       <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{t(language, 'age')}</Text><TextInput accessibilityLabel={t(language, 'age')} value={String(draft.age)} onChangeText={(value) => updateDraft('age', Number(value) || 0)} style={styles.field} keyboardType="number-pad" /></View>
       <View style={styles.fieldGroup}>
         <Text style={styles.fieldLabel}>{t(language, 'recipientGender')}</Text>
-        <View style={styles.tagWrap}>{(['female', 'male', 'unisex'] as const).map((gender: GiftGender) => {
-          const selected = (draft.gender ?? 'unisex') === gender;
-          const label = gender === 'female' ? 'genderFemale' : gender === 'male' ? 'genderMale' : 'genderUnisex';
+        <View style={styles.tagWrap}>{(['female', 'male'] as const).map((gender: Exclude<GiftGender, 'unisex'>) => {
+          const selected = (draft.gender === 'male' ? 'male' : 'female') === gender;
+          const label = gender === 'female' ? 'genderFemale' : 'genderMale';
           return <Pressable key={gender} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => updateDraft('gender', gender)} style={[styles.tag, selected && styles.tagSelected]}>
             <Text style={[styles.tagText, selected && styles.tagTextSelected]}>{t(language, label)}</Text>
           </Pressable>;
@@ -665,10 +648,9 @@ export default function App() {
       { value: 'price-low-to-high', label: 'sortPriceLowToHigh' },
       { value: 'price-high-to-low', label: 'sortPriceHighToLow' },
     ] as const;
-    const feedbackPurchases = purchases.filter((purchase) => purchase.personId === person.id);
     const recommendationHeader = <>
       {header(t(language, 'recommendations'), () => setScreen('people'), { icon: Pencil, label: t(language, 'editPerson'), onPress: () => openEditor(person) })}
-      <View style={styles.personSummary}><Text style={styles.title}>{t(language, 'personGifts', { name: person.name })}</Text><Text style={styles.subtitle}><NativeText>{person.relationship}</NativeText> | {t(language, 'age')} {person.age} | {birthday ? dateLabel(birthday, { month: 'long', day: 'numeric', year: 'numeric' }) : person.birthday} | {daysLeft === 0 ? t(language, 'birthdayToday') : t(language, 'birthdayAway', { days: daysLeft })}</Text>
+      <View style={styles.personSummary}><Text style={styles.title}>{t(language, person.gender === 'female' ? 'personGiftsFemale' : 'personGiftsMale', { name: language === 'el' && person.gender === 'male' ? greekMaleAccusativeName(person.name) : person.name })}</Text><Text style={styles.subtitle}><NativeText>{person.relationship}</NativeText> | {t(language, 'age')} {person.age} | {birthday ? dateLabel(birthday, { month: 'long', day: 'numeric', year: 'numeric' }) : person.birthday} | {daysLeft === 0 ? t(language, 'birthdayToday') : t(language, 'birthdayAway', { days: daysLeft })}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={`${t(language, 'favorites')} (${favorites.length})`} onPress={() => setScreen('favorites')} style={[styles.secondaryButton, { alignSelf: 'flex-start', marginTop: 14 }]}>
           <Heart size={17} color={colors.accent} />
           <Text style={[styles.secondaryText, { marginLeft: 8 }]}>{t(language, 'favorites')} ({favorites.length})</Text>
@@ -778,13 +760,12 @@ export default function App() {
                 : t(language, 'recommendationReasonCategories', { categories: result.matchedTags.map((tag) => tagName(tag, language)).join(', ') })}</Text><Text style={styles.price}>{formatMoney(result.gift.price, language)}</Text><Text style={styles.small}>{t(language, 'samplePrice')}</Text>
           </View></View>
           <View style={styles.giftTags}>{result.matchedNoteTerms.map((term) => <Text key={`note-${term}`} style={[styles.matchTag, { color: colors.onAccent, backgroundColor: colors.accent }]}>{term}</Text>)}{result.matchedTags.map((tag) => <Text key={`tag-${tag}`} style={styles.matchTag}>{tagName(tag, language)}</Text>)}
-            {result.alreadyBought ? <Text style={styles.small}>{t(language, 'boughtBefore')}</Text> : null}</View>
+          </View>
           <View style={styles.giftActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'openRetailer', { gift: giftName(result.gift.id, result.gift.name, language), retailer: result.gift.retailer })} onPress={() => openRetailer(result.gift)} style={styles.linkAction}><Text style={styles.linkText}>{t(language, 'viewAt', { retailer: result.gift.retailer })}</Text><ArrowUpRight size={14} color={colors.accent} /></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, favorites.some((item) => item.id === result.gift.id) ? 'removeFavorite' : 'addFavorite', { gift: giftName(result.gift.id, result.gift.name, language) })} accessibilityState={{ selected: favorites.some((item) => item.id === result.gift.id) }} onPress={() => toggleFavorite(result.gift)} style={styles.inlineAction}>
               <Heart size={18} color={favorites.some((item) => item.id === result.gift.id) ? colors.accent : colors.text} fill={favorites.some((item) => item.id === result.gift.id) ? colors.accent : 'transparent'} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(result.gift.id, result.gift.name, language) })} onPress={() => { setPurchaseGiftId(result.gift.id); setPaidPrice(String(result.gift.price)); }} style={styles.inlineAction}><ShoppingBag size={15} color={colors.text} /></Pressable>
           </View>
         </View>;
           })}</View>
@@ -811,18 +792,6 @@ export default function App() {
       {!hasRecommendationInterest
         ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'selectInterestForRecommendations')}</Text>
         : recommendations.length === 0 ? <Text style={[styles.muted, { marginTop: 18 }]}>{t(language, 'noGifts')}</Text> : null}
-      {feedbackPurchases.length > 0 ? <View><Text style={styles.sectionTitle}>{t(language, 'pastGifts')}</Text>{feedbackPurchases.map((purchase, index) => {
-        const boughtGift = CATALOG.find((item) => item.id === purchase.giftId)
-          ?? musicAlbumGifts(artists, language).find((item) => item.id === purchase.giftId);
-        if (!boughtGift) return null;
-        return <View key={`${purchase.giftId}-${purchase.boughtAt}-${index}`} style={{ paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line }}>
-          <Text style={styles.body}>{giftName(boughtGift.id, boughtGift.name, language)} | {formatMoney(purchase.pricePaid, language)}</Text><Text style={[styles.small, { marginTop: 3 }]}>{t(language, 'didTheyLikeIt')}</Text>
-          <View style={styles.feedbackRow}>{[{ label: t(language, 'yes'), value: true }, { label: t(language, 'notSure'), value: null }, { label: t(language, 'no'), value: false }].map((choice) => {
-            const active = purchase.liked === choice.value;
-            return <Pressable key={choice.label} accessibilityRole="radio" accessibilityState={{ selected: active }} onPress={() => updateLiked(purchase, choice.value)} style={[styles.feedbackChoice, active && styles.feedbackChoiceActive]}><Text style={[styles.feedbackText, active && { color: colors.accent }]}>{choice.label}</Text></Pressable>;
-          })}</View>
-        </View>;
-      })}</View> : null}
     </>;
     return <View style={styles.screen}><ScrollView contentContainerStyle={styles.page}>
       {recommendationHeader}
@@ -854,15 +823,10 @@ export default function App() {
             <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'removeFavorite', { gift: giftName(gift.id, gift.name, language) })} accessibilityState={{ selected: true }} onPress={() => toggleFavorite(gift)} style={styles.inlineAction}>
               <Heart size={18} color={colors.accent} fill={colors.accent} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t(language, 'recordBuying', { gift: giftName(gift.id, gift.name, language) })} onPress={() => { setPurchaseGiftId(gift.id); setPaidPrice(String(gift.price)); }} style={styles.inlineAction}>
-              <ShoppingBag size={15} color={colors.text} />
-            </Pressable>
           </View>
         </View>)}
   </ScrollView></View> : peopleScreen;
 
-  const purchaseGift = [...CATALOG, ...musicAlbumGifts(person ? musicArtistsFromNotes(person.notes) : [], language)]
-    .find((item) => item.id === purchaseGiftId);
   return <SafeAreaProvider><LanguageContext.Provider value={language}><SafeAreaView style={styles.safe}>
     <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
     <BirthdayWallpaper width={windowWidth} height={windowHeight} />
@@ -907,19 +871,6 @@ export default function App() {
           </Pressable>
         </View>
       </View>
-    </Modal>
-    <Modal visible={Boolean(purchaseGiftId)} transparent animationType="none" onRequestClose={() => setPurchaseGiftId(null)}>
-      <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
-        <View style={styles.modalHeader}><Text style={styles.personName}>{t(language, 'recordPurchase')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t(language, 'close')} onPress={() => setPurchaseGiftId(null)}><X size={22} color={colors.text} /></Pressable></View>
-        <Text style={styles.fieldLabel}>{purchaseGift ? giftName(purchaseGift.id, purchaseGift.name, language) : ''}</Text><Text style={[styles.small, { marginBottom: 7 }]}>{t(language, 'pricePaid')}</Text>
-        <TextInput accessibilityLabel={t(language, 'pricePaid')} value={paidPrice} onChangeText={setPaidPrice} style={styles.field} keyboardType="decimal-pad" />
-        <Text style={[styles.fieldLabel, { marginTop: 17 }]}>{t(language, 'didTheyLikeIt')}</Text>
-        <View style={styles.feedbackRow}>{[{ label: t(language, 'yes'), value: true }, { label: t(language, 'notSure'), value: null }, { label: t(language, 'no'), value: false }].map((choice) => {
-          const active = liked === choice.value;
-          return <Pressable key={choice.label} accessibilityRole="radio" accessibilityState={{ selected: active }} onPress={() => setLiked(choice.value)} style={[styles.feedbackChoice, active && styles.feedbackChoiceActive]}><Text style={[styles.feedbackText, active && { color: colors.accent }]}>{choice.label}</Text></Pressable>;
-        })}</View>
-        <Pressable onPress={savePurchase} accessibilityRole="button" style={[styles.primaryButton, { marginTop: 20 }]}><Text style={styles.primaryText}>{t(language, 'savePurchase')}</Text></Pressable>
-      </View></View>
     </Modal>
     <Modal visible={deleteTargetId !== null} transparent animationType="fade" onRequestClose={() => setDeleteTargetId(null)}>
       <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
